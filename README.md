@@ -47,7 +47,7 @@ Les profils ne gèrent pas les droits des parents. Les tests utilisent des exemp
 
 ## Périmètre
 
-Aucun service réseau ni clé requis. Le client ChatGPT facultatif est réservé à un usage personnel en ligne de commande. La PWA, Telegram, l’intégration scolaire et l’authentification des parents restent à développer. La reconnaissance de photos est indépendante du générateur de conjugaison.
+Aucun service réseau ni clé requis. Le client ChatGPT facultatif est réservé à un usage personnel en ligne de commande. La PWA installable, Telegram, l’intégration scolaire et l’authentification par passkey restent à développer. La reconnaissance de photos est indépendante du générateur de conjugaison.
 
 ## Confidentialité
 
@@ -108,3 +108,32 @@ accessible via python3. Ajouter le chemin absolu de l’interpréteur distant en
 ## Licence
 
 Le code de SchoolAssistant est distribué sous [licence MIT](LICENSE). Les dépendances et les services tiers conservent leurs propres conditions.
+
+## Interface web privée (pilote)
+
+Le pilote web utilise FastAPI et un tunnel SSH authentifié. Il doit écouter
+uniquement sur 127.0.0.1:8765. Ne pas exposer directement le port HTTP.
+L'authentification HTTP Basic est prévue pour ce tunnel de test, sans
+authentification persistante de type passkey ni installation PWA hors ligne.
+
+Avec le compte système propriétaire des données et de son autorisation OAuth :
+
+    export SCHOOL_FAMILY_DIR=/chemin/prive/family
+    export SCHOOL_AUTH_DIR=/chemin/prive/oauth
+    python webapp.py --parent parent1 --ai
+    python webapp.py --parent parent2
+    python -m uvicorn webapp:create_app --factory --host 127.0.0.1 --port 8765 --no-access-log
+
+Les deux comptes peuvent consulter la bibliothèque et générer un exercice.
+Seul le titulaire de l'autorisation OAuth doit disposer de l'option --ai.
+Pour le second parent, prévoir un client OAuth distinct avant d'activer l'IA.
+Ne pas utiliser --ai pour plusieurs personnes avec la même session.
+Depuis un poste autorisé, ouvrir un tunnel SSH vers le port 8765 de l'hôte
+puis accéder à http://127.0.0.1:8765. Les mots de passe doivent être distincts.
+
+Les photos sont traitées avec Tesseract et supprimées après reconnaissance.
+La transcription doit être relue. Aucun texte OCR n'est envoyé automatiquement
+à l'IA. Les réponses ChatGPT sont affichées sans historique à ce stade. Le
+sélecteur de modèles interroge le catalogue du compte connecté et préfère
+GPT-6 Luna s'il est proposé. Les évaluations PDF restent des exercices locaux
+prédéfinis, selon le niveau. Pour les tests : python -m unittest -v.

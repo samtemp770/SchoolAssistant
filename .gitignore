@@ -12,3 +12,8 @@
 !/profiles.py
 !/SECURITY.md
 !/LICENSE
+!/webapp.py
+!/web.html
+!/web.css
+!/web.js
+!/test_web.py

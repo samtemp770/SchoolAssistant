@@ -32,3 +32,14 @@ En cas d’exposition d’une session, retirer l’accès dans les réglages Cha
 Supprimer le fichier local seul ne révoque pas l’autorisation. Signaler les
 problèmes en privé au mainteneur avec une reproduction fictive, sans jeton,
 URL de connexion, information personnelle ni copie de configuration réelle.
+
+## Pilote web
+
+Limiter l'écoute à la boucle locale et utiliser un tunnel SSH authentifié.
+Ne pas publier ce port sur Internet ou sur un LAN. HTTP Basic est protégé
+par le tunnel, mais le navigateur peut garder les identifiants en mémoire
+durant sa session. Fermer le navigateur privé à la fin de l'utilisation.
+Les deux parents autorisés ont accès à tous les profils et corrigés.
+Le hachage des mots de passe est salé avec scrypt. Le pilote ne remplace
+pas un service HTTPS avec gestion indépendante des sessions et des passkeys.
+Ne jamais envoyer automatiquement de texte OCR ou de document nominatif.
