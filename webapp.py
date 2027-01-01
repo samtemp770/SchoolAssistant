@@ -145,7 +145,13 @@ def create_app():
             request.headers.get("origin") != origin or request.headers.get("x-school-request") != "1"
         ):
             return JSONResponse({"detail": "Origine refusée"}, status_code=403)
-        if request.method == "POST" and (request.url.path.startswith("/api/passkeys/") or request.url.path == "/api/login"):
+        path = request.url.path
+        public_api = {"/api/auth-mode", "/api/login", "/api/logout",
+                      "/api/passkeys/login/start", "/api/passkeys/login/finish"}
+        if path.startswith("/api/") and path not in public_api and not session_user(request):
+            return JSONResponse({"detail":"Connexion requise"},status_code=401,
+                                headers={"Cache-Control":"no-store"})
+        if request.method == "POST" and (path.startswith("/api/passkeys/") or path in ("/api/login", "/api/ask", "/api/assessment")):
             length = request.headers.get("content-length","")
             if not length.isascii() or not length.isdecimal() or len(length)>8 or int(length)>65536:
                 return JSONResponse({"detail":"Requête trop volumineuse ou taille inconnue"},status_code=413)
@@ -156,6 +162,9 @@ def create_app():
             "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         })
+        if origin == public_origin:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response
 
     def parent(request: Request):

@@ -81,6 +81,12 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/profiles").status_code,401)
         self.assertEqual(self.second.get("/api/profiles").status_code,200)
 
+    def test_body_limit_and_early_auth(self):
+        anonymous=TestClient(self.client.app,base_url=ORIGIN)
+        for path in ("/api/ask","/api/assessment"):
+            self.assertEqual(anonymous.post(path,headers=self.headers,content=b"{"*70000).status_code,401)
+            self.assertEqual(self.client.post(path,headers=self.headers,content=b"{"*70000).status_code,413)
+
     def test_https_origin(self):
         origin="https://school.example.ts.net"
         with patch.dict(os.environ,SCHOOL_HTTPS_ORIGIN=origin):
@@ -89,5 +95,6 @@ class WebTest(unittest.TestCase):
             self.assertEqual(result.status_code,200)
             self.assertIn("Secure",result.headers["set-cookie"])
             self.assertIn("HttpOnly",result.headers["set-cookie"])
+            self.assertEqual(result.headers["strict-transport-security"],"max-age=31536000")
             self.assertEqual(client.get("/api/profiles").status_code,200)
             self.assertEqual(client.post("/api/generate/a",headers=self.headers).status_code,403)
