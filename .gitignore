@@ -1,0 +1,6 @@
+*
+!/.gitignore
+!/README.md
+!/school.py
+!/test_school.py
+!/requirements.txt
