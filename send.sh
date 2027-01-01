@@ -6,7 +6,7 @@ target="${1:?Indiquer utilisateur@adresse}"
 [[ "$target" =~ ^[a-z_][a-z0-9_-]*@[a-zA-Z0-9.-]+$ ]]
 files=(school.py test_school.py assistant.mjs test_auth.mjs requirements.txt README.md deploy.sh)
 for file in "${files[@]}"; do [[ -f "$file" && ! -L "$file" ]]; done
-COPYFILE_DISABLE=1 tar -cf - "${files[@]}" | ssh -T -o StrictHostKeyChecking=yes "$target" 'set -eu
+COPYFILE_DISABLE=1 tar --format=ustar -cf - "${files[@]}" | ssh -T -o StrictHostKeyChecking=yes "$target" 'set -eu
 umask 077
 test "$(id -u)" != 0
 test "$(uname -s)" = Linux
