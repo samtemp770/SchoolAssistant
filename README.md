@@ -1,5 +1,29 @@
 # SchoolAssistant
 
+Outil en ligne de commande pour préparer des exercices de CP et de CM1.
+Il génère deux PDF A4 par série, un sujet et son corrigé, et tient un historique SQLite.
+Les exercices et la reconnaissance de texte fonctionnent hors ligne après installation.
+Le client ChatGPT est facultatif et indépendant du générateur.
+La transcription d’une photo ne produit pas encore d’exercices.
+
+Lire les [consignes de sécurité](SECURITY.md) avant de créer des profils.
+
+## Démarrage (Linux, Python 3.11+)
+
+Exécuter avec un compte non privilégié. Pour la lecture des photos, installer Tesseract et les données fra et heb via la distribution.
+
+```sh
+python3 -m venv ~/.venvs/schoolassistant
+. ~/.venvs/schoolassistant/bin/activate
+pip install -r requirements.txt
+python -m unittest -v
+python school.py --profil demo
+python school.py --profil demo --historique
+python school.py --photo /chemin/vers/lecon.jpg --langue fra+heb
+```
+
+Le dossier affiché contient evaluation.pdf et corrige.pdf. L’historique s’utilise après la première génération. Par défaut les données sont sous ~/.local/share/schoolassistant. Pour changer le répertoire, ajouter --data avec un chemin privé hors du dépôt (mode 700). Sauvegarder ce dossier complet. Les profils organisent les documents au sein du compte système et ne constituent pas une séparation des droits d’accès. Vérifier les transcriptions, notamment manuscrites.
+
 ## 0.3 — Profils locaux et additions CP
 
 Créer hors du dépôt un dossier privé (700) et un fichier profils.json (600)
@@ -21,40 +45,15 @@ Les clés de l’historique des profils sont en minuscules. Les documents ne por
 pas le pseudonyme. Le fichier et la base contiennent des données privées.
 Les profils ne gèrent pas les droits des parents. Les tests utilisent des exemples fictifs.
 
-## Préparation de la diffusion
-
-Le code est en préparation. La licence proposée est MIT, à confirmer avant publication.
-Exporter uniquement les fichiers suivis de cette version, sans historique Git.
-Ne jamais inclure les données de travail, les identifiants ou les paramètres de déploiement.
-Ne pas transmettre d’informations personnelles dans les rapports de bugs.
-
-Module pédagogique pour parents, en ligne de commande. Fonctionne hors ligne une fois les dépendances installées. Génère dix questions de conjugaison CM1 (présent et imparfait), un corrigé séparé et un historique SQLite par pseudonyme. Le mode photo affiche le texte reconnu par Tesseract et ne génère pas encore de questions à partir de ce texte.
-
-## Démarrage (Linux, Python 3.11+)
-
-Exécuter avec un compte non privilégié. Pour la lecture des photos, installer Tesseract et les données fra et heb via la distribution.
-
-```sh
-python3 -m venv ~/.venvs/schoolassistant
-. ~/.venvs/schoolassistant/bin/activate
-pip install -r requirements.txt
-python -m unittest -v
-python school.py --profil demo
-python school.py --profil demo --historique
-python school.py --photo /chemin/vers/lecon.jpg --langue fra+heb
-```
-
-Le dossier affiché contient evaluation.pdf et corrige.pdf. L’historique s’utilise après la première génération. Par défaut les données sont sous ~/.local/share/schoolassistant. Pour changer le répertoire, ajouter --data avec un chemin privé hors du dépôt (mode 700). Sauvegarder ce dossier complet. Les profils organisent les documents au sein du compte système et ne constituent pas une séparation des droits d’accès. Vérifier les transcriptions, notamment manuscrites.
-
 ## Périmètre
 
 Aucun service réseau ni clé requis. Le client ChatGPT facultatif est réservé à un usage personnel en ligne de commande. La PWA, Telegram, l’intégration scolaire et l’authentification des parents restent à développer. La reconnaissance de photos est indépendante du générateur de conjugaison.
 
 ## Confidentialité
 
-Utiliser des pseudonymes. Ne jamais déposer de photos, de données personnelles, de fichiers de configuration ou de jetons dans Git. Seuls les fichiers sources, documentation et configuration de cette version sont autorisés par défaut par .gitignore. Revoir la liste avant chaque ajout. Aucune licence de redistribution n’a encore été choisie.
+Utiliser des pseudonymes. Ne jamais déposer de photos, de données personnelles, de fichiers de configuration ou de jetons dans Git. Seuls les fichiers sources, documentation et configuration de cette version sont autorisés par défaut par .gitignore. Revoir la liste avant chaque ajout.
 
-## 0.2 — Test personnel de ChatGPT sur Mac
+## Test personnel de ChatGPT sur Mac
 
 Node.js 22+ déjà installé. Depuis la racine du projet, lancer `bash mac-test.sh`.
 Utiliser un compte éligible et vérifier les autorisations demandées dans le navigateur.
@@ -76,7 +75,7 @@ de lien de connexion, jeton ou fichier de session.
 Pour un seul adulte sur sa machine personnelle, utiliser séparément
 `node assistant.mjs login`, puis `node assistant.mjs test` ou
 `node assistant.mjs ask` (question sur l’entrée standard, Ctrl-D pour terminer).
-`status` indique la présence du fichier local. `logout` révoque la session
+`status` indique la présence du fichier local. `logout` demande la révocation de la session
 et retire les jetons. Les jetons sont stockés en clair sous permissions
 Unix 0600 dans ~/.local/share/schoolassistant/oauth (0700). Protéger le
 disque et les sauvegardes. Une erreur de renouvellement peut nécessiter une
@@ -105,3 +104,7 @@ Pour envoyer ces fichiers par SSH depuis le Mac : `bash send.sh utilisateur@adre
 La clé de l’hôte doit déjà être connue. Le script utilise le compte distant
 indiqué, un répertoire temporaire et un environnement Python existant
 accessible via python3. Ajouter le chemin absolu de l’interpréteur distant en deuxième argument pour utiliser un environnement virtuel. Le fichier de session local est exclu du transfert.
+
+## Licence
+
+Le code de SchoolAssistant est distribué sous [licence MIT](LICENSE). Les dépendances et les services tiers conservent leurs propres conditions.

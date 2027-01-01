@@ -1,0 +1,34 @@
+# Confidentialité et sécurité
+
+## Limites de la version 0.3
+
+Ce programme en ligne de commande s’utilise avec un compte système personnel.
+Un profil classe les exercices. Il ne contrôle pas les droits de lecture.
+Toute personne pouvant agir sous le même compte système peut consulter la
+bibliothèque, les corrigés et les fichiers d’autorisation de ce compte.
+
+- Utiliser des exemples fictifs pour les tests. Garder les données hors du dépôt.
+- Réserver les répertoires au propriétaire (700), et les fichiers au propriétaire (600).
+  Le chiffrement des disques et sauvegardes reste à la charge de l’administrateur.
+- Utiliser des images de confiance. La transcription de la photo est affichée
+  dans le terminal. Éviter les journaux et les terminaux partagés.
+- Les PDF et l’historique sont conservés localement jusqu’à suppression.
+  La commande de génération ne contacte aucun fournisseur.
+- Le client ChatGPT facultatif transmet la question au fournisseur. Ne jamais
+  envoyer de document nominatif, de secret ou de donnée sensible.
+  Ne jamais mutualiser une session entre plusieurs personnes.
+- La commande status indique uniquement la présence locale d’une session.
+  Les tests automatisés simulent les requêtes. Le script mac-test.sh réalise,
+  lui, un appel réel après consentement.
+
+## Avant toute diffusion
+
+Exporter uniquement les fichiers du programme depuis une révision vérifiée.
+Inspecter l’archive dans un dossier vide, y compris les fichiers cachés.
+Ne pas exporter de dossier .git, de configuration locale, d’historique SQLite,
+de PDF, de photos ni de répertoire OAuth. Ne pas publier de copie de travail.
+
+En cas d’exposition d’une session, retirer l’accès dans les réglages ChatGPT.
+Supprimer le fichier local seul ne révoque pas l’autorisation. Signaler les
+problèmes en privé au mainteneur avec une reproduction fictive, sans jeton,
+URL de connexion, information personnelle ni copie de configuration réelle.
