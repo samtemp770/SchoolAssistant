@@ -4,3 +4,8 @@
 !/school.py
 !/test_school.py
 !/requirements.txt
+!/assistant.mjs
+!/test_auth.mjs
+!/mac-test.sh
+!/deploy.sh
+!/send.sh
