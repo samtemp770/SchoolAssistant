@@ -17,7 +17,7 @@ async function library() {
   if(!entries.length){$("library").textContent="Aucune évaluation pour ce profil.";return;}
   for(const entry of entries){
     const row=document.createElement("div");row.className="entry";
-    const label=document.createElement("span");label.textContent="Évaluation · "+entry.created;
+    const label=document.createElement("span");label.textContent=(entry.title||"Exercice rapide")+" · "+entry.created;
     const links=document.createElement("div");
     for(const [kind,name] of [["evaluation","Sujet PDF"],["corrige","Corrigé PDF"]]){
       const a=document.createElement("a");a.textContent=name;a.href="/api/pdf/"+[profile,entry.folder,kind].map(encodeURIComponent).join("/");links.append(a);
@@ -45,4 +45,6 @@ async function init(){
 $("generate").onclick=()=>busy($("generate"),async()=>{await api("/api/generate/"+encodeURIComponent(selected),{method:"POST"});await library();});
 $("ocr").onclick=()=>busy($("ocr"),async()=>{const file=$("photo").files[0],profile=selected;if(!file)throw Error("Choisissez une photo.");if(file.size>8*1024*1024)throw Error("Photo trop volumineuse.");const result=await api("/api/ocr/"+encodeURIComponent(profile)+"?lang="+encodeURIComponent($("lang").value),{method:"POST",body:file});if(selected===profile)$("ocrtext").value=result.text;});
 $("ask").onclick=()=>busy($("ask"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");const result=await api("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true})});if(selected===profile)$("answer").textContent=result.text;});
+$("useocr").onclick=()=>{if(!$("ocrtext").value.trim()){ $("status").textContent="Le texte reconnu est vide.";return;}if($("ai").hidden){$("status").textContent="Connexion ChatGPT personnelle requise.";return;}$("question").value=$("ocrtext").value.slice(0,4000);$("consent").checked=false;$("question").focus();};
+$("assessment").onclick=()=>busy($("assessment"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");await api("/api/assessment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true,count:Number($("count").value)})});if(selected===profile){await library();$("answer").textContent="Évaluation et corrigé disponibles dans la bibliothèque. Vérifiez le contenu avant impression.";}});
 init().catch(e=>$("status").textContent=e.message);

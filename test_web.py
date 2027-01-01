@@ -47,3 +47,23 @@ class WebTest(unittest.TestCase):
             response=self.client.post("/api/ask",auth=self.auth,headers=self.headers,json={"profile":"a","question":"test","model":"gpt-6-luna","consent":True})
             self.assertEqual(response.json()["text"],"Réponse fictive")
             self.assertIn("CP",run.call_args.kwargs["input"])
+
+    def test_assessment_api(self):
+        import json
+        from test_assessment import sample
+        request = {"profile":"a","question":"Hébreu","model":"test","consent":True,"count":5}
+        with patch("webapp.subprocess.run") as run:
+            run.return_value.stdout="[OK] Réponse terminée\n"+json.dumps(sample())
+            blocked=self.client.post("/api/assessment",auth=("parent2","b"*20),headers=self.headers,json=request)
+            self.assertEqual(blocked.status_code,403)
+            run.assert_not_called()
+            result=self.client.post("/api/assessment",auth=self.auth,headers=self.headers,json=request)
+            self.assertEqual(result.status_code,200)
+            folder=result.json()["folder"]
+            history=self.client.get("/api/library/a",auth=self.auth).json()
+            self.assertEqual(history[0]["title"],sample()["title"])
+            for kind in ("evaluation","corrige"):
+                self.assertEqual(self.client.get(f"/api/pdf/a/{folder}/{kind}",auth=self.auth).status_code,200)
+            run.return_value.stdout="invalide"
+            self.assertEqual(self.client.post("/api/assessment",auth=self.auth,headers=self.headers,json=request).status_code,422)
+            self.assertEqual(len(self.client.get("/api/library/a",auth=self.auth).json()),2)

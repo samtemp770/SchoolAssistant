@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
+from contextlib import closing
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 
@@ -114,6 +115,8 @@ def generate(root, profile, seed=None, *, level="CM1"):
         rows = make(seed)
         draw(folder/"evaluation.pdf", rows)
         draw(folder/"corrige.pdf", rows, True)
+        for path in folder.glob("*.pdf"):
+            path.chmod(0o600)
         db.execute("INSERT INTO sheets(profile,folder) VALUES (?,?)", (profile,folder.name))
         db.commit()
         return folder
@@ -134,7 +137,7 @@ if __name__ == "__main__":
         subprocess.run(["tesseract", str(args.photo.resolve(strict=True)), "stdout", "-l", args.langue], check=True, timeout=90)
     elif args.historique:
         root = Path(args.data).expanduser().resolve()
-        with sqlite3.connect((root/"library.sqlite3").as_uri()+"?mode=ro", uri=True) as db:
+        with closing(sqlite3.connect((root/"library.sqlite3").as_uri()+"?mode=ro", uri=True)) as db:
             for stamp, folder in db.execute("SELECT created,folder FROM sheets WHERE profile=? ORDER BY rowid DESC", (args.profil,)):
                 print(stamp, root/folder)
     else:

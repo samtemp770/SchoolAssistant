@@ -137,3 +137,16 @@ La transcription doit être relue. Aucun texte OCR n'est envoyé automatiquement
 sélecteur de modèles interroge le catalogue du compte connecté et préfère
 GPT-6 Luna s'il est proposé. Les évaluations PDF restent des exercices locaux
 prédéfinis, selon le niveau. Pour les tests : python -m unittest -v.
+
+## Évaluations personnalisées (IA)
+
+Le parent autorisé peut préciser une matière, une notion ou coller le texte
+relu d'une photo. Sélectionner 5 ou 10 questions, puis « Créer une évaluation
+PDF ». La réponse JSON est contrôlée avant la création du sujet et du corrigé.
+Les deux documents sont ajoutés à la bibliothèque privée avec un barème /20.
+Le texte OCR est transféré à ChatGPT uniquement après confirmation explicite.
+Les questions et corrigés de l'IA peuvent contenir des erreurs pédagogiques :
+les relire avant impression. Le pilote accepte les questions textuelles,
+pas les schémas ou tableaux complexes. Le rendu hébreu utilise Pillow avec
+RAQM et la police DejaVu Sans. Les lignes contenant de l'hébreu sont
+imprimables mais ne sont pas sélectionnables comme texte dans le PDF.

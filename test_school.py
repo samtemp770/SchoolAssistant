@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import closing
 from pypdf import PdfReader
 from school import exercises, generate
 
@@ -30,7 +31,7 @@ class SchoolTest(unittest.TestCase):
                 # Les versions de pypdf séparent différemment les blocs de texte.
                 compact = "".join(text.split())
                 self.assertEqual(compact[compact.index("Présent"):], "".join(expected))
-            with sqlite3.connect(Path(tmp)/"library.sqlite3") as db:
+            with closing(sqlite3.connect(Path(tmp)/"library.sqlite3")) as db:
                 self.assertEqual(db.execute("SELECT folder FROM sheets WHERE profile='A'").fetchall(), [(folder.name,)])
 
     def test_no_data_in_repo(self):
