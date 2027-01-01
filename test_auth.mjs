@@ -68,3 +68,21 @@ test('status via le lien current',()=>{
     assert.equal(output.trim(),'Aucune session locale');
   } finally {fs.rmSync(tmp,{recursive:true,force:true});}
 });
+
+test('catalogue des modèles visibles sans inférence',async t=>{
+  const dir=fs.mkdtempSync(join(tmpdir(),'school-models-'));
+  const save=(n,v)=>fs.writeFileSync(join(dir,n),JSON.stringify(v),{mode:0o600});
+  const old=global.fetch, log=console.log;
+  t.after(()=>{global.fetch=old;console.log=log;fs.rmSync(dir,{recursive:true});});
+  save('registration',{client_id:'demo',sub:'test'});
+  save('session',{client_id:'demo',sub:'test',expires:Date.now()+3600000,scope:'chatgpt.tokens.use.direct',access_token:'fake',refresh_token:'fake'});
+  global.fetch=async (url,opts)=>{
+    assert.ok(url.endsWith('/models'));
+    assert.equal(opts.headers.Authorization,'Bearer fake');
+    return Response.json({models:[{slug:'visible',visibility:'list',display_name:'Visible'},{slug:'hidden',visibility:'hidden'}]});
+  };
+  let output;
+  console.log=value=>{output=value;};
+  await main(dir,'models');
+  assert.deepEqual(JSON.parse(output),[{slug:'visible',display_name:'Visible'}]);
+});

@@ -117,10 +117,15 @@ export async function collect(lines) {
   }
   throw new Error('Réponse incomplète');
 }
-async function ask(s,question) {
+async function models(s) {
   const headers={Authorization:'Bearer '+s.access_token};
   const list=await (await request(api+'/models',{headers})).json();
-  const visible=list.models.filter(m=>m.visibility==='list' && m.slug);
+  return list.models.filter(m=>m.visibility==='list' && typeof m.slug==='string' && m.slug)
+    .map(m=>({slug:m.slug,display_name:typeof m.display_name==='string'?m.display_name:m.slug}));
+}
+async function ask(s,question) {
+  const headers={Authorization:'Bearer '+s.access_token};
+  const visible=await models(s);
   const model=process.env.SCHOOL_MODEL || visible[0]?.slug;
   check(model && visible.some(m=>m.slug===model),'Modèle indisponible');
   console.log('[OK] Modèle',model);
@@ -143,7 +148,7 @@ function read(dir,name) {
 export async function main(dir,cmd) {
   process.umask(0o077);
   check(process.getuid()!==0,'Compte non privilégié requis');
-  check(['login','test','ask','logout','status'].includes(cmd),'Commande');
+  check(['login','test','ask','logout','status','models'].includes(cmd),'Commande');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);
   check(st.isDirectory() && st.uid===process.getuid() && !(st.mode&0o077) &&
@@ -180,6 +185,7 @@ export async function main(dir,cmd) {
       s=session(t,s.client_id,s.sub,s);
       write(dir,'session',s);
     }
+    if(cmd==='models') return console.log(JSON.stringify(await models(s)));
     const question=cmd==='test'?'Conjugue le verbe finir à la première personne du pluriel à l’imparfait. Réponds uniquement par le pronom et le verbe.':fs.readFileSync(0,'utf8').trim();
     check(question.length>0 && question.length<=8000,'Longueur');
     const result=await ask(s,question);
