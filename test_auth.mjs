@@ -56,3 +56,15 @@ test('renouvellement, inférence et révocation simulés', async t=>{
   await main(dir,'logout');
   assert.ok(!fs.existsSync(join(dir,'session')));
 });
+
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+test('status via le lien current',()=>{
+  const tmp=fs.mkdtempSync(join(tmpdir(),'school-status-'));
+  try {
+    fs.symlinkSync(fileURLToPath(new URL('.',import.meta.url)),join(tmp,'current'));
+    const output=execFileSync(process.execPath,[join(tmp,'current','assistant.mjs'),'status'],
+      {env:{SCHOOL_AUTH_DIR:join(tmp,'oauth')},encoding:'utf8'});
+    assert.equal(output.trim(),'Aucune session locale');
+  } finally {fs.rmSync(tmp,{recursive:true,force:true});}
+});

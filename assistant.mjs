@@ -187,7 +187,7 @@ export async function main(dir,cmd) {
     console.log(result.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g,''));
   } finally {fs.rmdirSync(lock);}
 }
-if(process.argv[1] && resolve(process.argv[1])===source) {
+if(process.argv[1] && fs.realpathSync(process.argv[1])===source) {
   main(resolve(process.env.SCHOOL_AUTH_DIR||join(homedir(),'.local/share/schoolassistant/oauth')),process.argv[2])
     .catch(e=>{
       const allowed=/^(HTTP \d{3}|JWT|JWKS|Signature|Audience|Expiration|Identité|Doublon|Autorisation refusée|Client|Délai|Forfait non autorisé|Session|Réponse incomplète|Modèle indisponible|Permissions|Compte non privilégié requis|Commande|Session déjà présente|Connexion requise|Longueur)$/;
