@@ -22,29 +22,31 @@ class WebTest(unittest.TestCase):
         self.ctx.start()
         self.addCleanup(self.ctx.stop)
         self.client = TestClient(create_app(),base_url=ORIGIN)
-        self.auth = ("parent1","a"*20)
         self.headers = {"origin":ORIGIN,"x-school-request":"1"}
+        self.assertEqual(self.client.post("/api/login",headers=self.headers,json={"username":"parent1","password":"a"*20}).status_code,200)
+        self.second = TestClient(self.client.app,base_url=ORIGIN)
+        self.assertEqual(self.second.post("/api/login",headers=self.headers,json={"username":"parent2","password":"b"*20}).status_code,200)
 
     def test_auth_and_pdf(self):
-        self.assertEqual(self.client.get("/").status_code,401)
-        self.assertEqual(self.client.get("/api/profiles",auth=self.auth).json()["profiles"],{"a":"CP","b":"CM1"})
-        self.assertEqual(self.client.get(f"/api/pdf/a/{self.folder}/evaluation",auth=self.auth).status_code,200)
-        self.assertEqual(self.client.get(f"/api/pdf/b/{self.folder}/evaluation",auth=self.auth).status_code,404)
+        self.assertEqual(TestClient(self.client.app,base_url=ORIGIN).get("/api/profiles").status_code,401)
+        self.assertEqual(self.client.get("/api/profiles").json()["profiles"],{"a":"CP","b":"CM1"})
+        self.assertEqual(self.client.get(f"/api/pdf/a/{self.folder}/evaluation").status_code,200)
+        self.assertEqual(self.client.get(f"/api/pdf/b/{self.folder}/evaluation").status_code,404)
 
     def test_generation_and_origin(self):
-        self.assertEqual(self.client.post("/api/generate/b",auth=self.auth).status_code,403)
-        self.assertEqual(self.client.post("/api/generate/b",auth=self.auth,headers=self.headers).status_code,200)
-        self.assertEqual(self.client.post("/api/generate/unknown",auth=self.auth,headers=self.headers).status_code,404)
+        self.assertEqual(self.client.post("/api/generate/b").status_code,403)
+        self.assertEqual(self.client.post("/api/generate/b",headers=self.headers).status_code,200)
+        self.assertEqual(self.client.post("/api/generate/unknown",headers=self.headers).status_code,404)
 
     def test_ai_permission_and_ocr(self):
-        self.assertEqual(self.client.get("/api/models",auth=("parent2","b"*20)).status_code,403)
-        self.assertEqual(self.client.post("/api/ask",auth=self.auth,headers=self.headers,json={"profile":"a","question":"test","model":"test","consent":False}).status_code,400)
-        self.assertEqual(self.client.post("/api/ocr/a",auth=self.auth,headers=self.headers,content=b"not an image").status_code,400)
+        self.assertEqual(self.second.get("/api/models").status_code,403)
+        self.assertEqual(self.client.post("/api/ask",headers=self.headers,json={"profile":"a","question":"test","model":"test","consent":False}).status_code,400)
+        self.assertEqual(self.client.post("/api/ocr/a",headers=self.headers,content=b"not an image").status_code,400)
         with patch("webapp.subprocess.run") as run:
             run.return_value.stdout='[{"slug":"gpt-6-luna","display_name":"Luna"}]'
-            self.assertEqual(self.client.get("/api/models",auth=self.auth).json()[0]["slug"],"gpt-6-luna")
+            self.assertEqual(self.client.get("/api/models").json()[0]["slug"],"gpt-6-luna")
             run.return_value.stdout="Réponse fictive"
-            response=self.client.post("/api/ask",auth=self.auth,headers=self.headers,json={"profile":"a","question":"test","model":"gpt-6-luna","consent":True})
+            response=self.client.post("/api/ask",headers=self.headers,json={"profile":"a","question":"test","model":"gpt-6-luna","consent":True})
             self.assertEqual(response.json()["text"],"Réponse fictive")
             self.assertIn("CP",run.call_args.kwargs["input"])
 
@@ -54,16 +56,38 @@ class WebTest(unittest.TestCase):
         request = {"profile":"a","question":"Hébreu","model":"test","consent":True,"count":5}
         with patch("webapp.subprocess.run") as run:
             run.return_value.stdout="[OK] Réponse terminée\n"+json.dumps(sample())
-            blocked=self.client.post("/api/assessment",auth=("parent2","b"*20),headers=self.headers,json=request)
+            blocked=self.second.post("/api/assessment",headers=self.headers,json=request)
             self.assertEqual(blocked.status_code,403)
             run.assert_not_called()
-            result=self.client.post("/api/assessment",auth=self.auth,headers=self.headers,json=request)
+            result=self.client.post("/api/assessment",headers=self.headers,json=request)
             self.assertEqual(result.status_code,200)
             folder=result.json()["folder"]
-            history=self.client.get("/api/library/a",auth=self.auth).json()
+            history=self.client.get("/api/library/a").json()
             self.assertEqual(history[0]["title"],sample()["title"])
             for kind in ("evaluation","corrige"):
-                self.assertEqual(self.client.get(f"/api/pdf/a/{folder}/{kind}",auth=self.auth).status_code,200)
+                self.assertEqual(self.client.get(f"/api/pdf/a/{folder}/{kind}").status_code,200)
             run.return_value.stdout="invalide"
-            self.assertEqual(self.client.post("/api/assessment",auth=self.auth,headers=self.headers,json=request).status_code,422)
-            self.assertEqual(len(self.client.get("/api/library/a",auth=self.auth).json()),2)
+            self.assertEqual(self.client.post("/api/assessment",headers=self.headers,json=request).status_code,422)
+            self.assertEqual(len(self.client.get("/api/library/a").json()),2)
+
+    def test_pwa_session_and_logout(self):
+        anonymous=TestClient(self.client.app,base_url=ORIGIN)
+        self.assertIn("Votre espace familial",anonymous.get("/").text)
+        self.assertEqual(anonymous.get("/manifest.webmanifest").json()["display"],"standalone")
+        self.assertEqual(anonymous.get("/icon/192.png").headers["content-type"],"image/png")
+        self.assertEqual(anonymous.post("/api/login",json={"username":"parent1","password":"a"*20}).status_code,403)
+        self.assertEqual(anonymous.post("/api/login",headers=self.headers,json={"username":"parent1","password":"wrong"}).status_code,401)
+        self.assertEqual(self.client.post("/api/logout",headers=self.headers).status_code,200)
+        self.assertEqual(self.client.get("/api/profiles").status_code,401)
+        self.assertEqual(self.second.get("/api/profiles").status_code,200)
+
+    def test_https_origin(self):
+        origin="https://school.example.ts.net"
+        with patch.dict(os.environ,SCHOOL_HTTPS_ORIGIN=origin):
+            client=TestClient(create_app(),base_url=origin)
+            result=client.post("/api/login",headers={"origin":origin,"x-school-request":"1"},json={"username":"parent1","password":"a"*20})
+            self.assertEqual(result.status_code,200)
+            self.assertIn("Secure",result.headers["set-cookie"])
+            self.assertIn("HttpOnly",result.headers["set-cookie"])
+            self.assertEqual(client.get("/api/profiles").status_code,200)
+            self.assertEqual(client.post("/api/generate/a",headers=self.headers).status_code,403)

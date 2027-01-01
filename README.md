@@ -113,8 +113,8 @@ Le code de SchoolAssistant est distribué sous [licence MIT](LICENSE). Les dépe
 
 Le pilote web utilise FastAPI et un tunnel SSH authentifié. Il doit écouter
 uniquement sur 127.0.0.1:8765. Ne pas exposer directement le port HTTP.
-L'authentification HTTP Basic est prévue pour ce tunnel de test, sans
-authentification persistante de type passkey ni installation PWA hors ligne.
+La page de connexion utilise une session de 12 heures avec cookie HttpOnly.
+L’interface peut être installée sur l’écran d’accueil via HTTPS, sans cache hors ligne ni passkey à ce stade.
 
 Avec le compte système propriétaire des données et de son autorisation OAuth :
 
@@ -130,6 +130,9 @@ Pour le second parent, prévoir un client OAuth distinct avant d'activer l'IA.
 Ne pas utiliser --ai pour plusieurs personnes avec la même session.
 Depuis un poste autorisé, ouvrir un tunnel SSH vers le port 8765 de l'hôte
 puis accéder à http://127.0.0.1:8765. Les mots de passe doivent être distincts.
+Pour utiliser Tailscale Serve en HTTPS, définir SCHOOL_HTTPS_ORIGIN avec
+l’origine exacte https://nom-de-machine.nom-du-tailnet.ts.net. Les deux
+origines autorisées sont vérifiées et le service reste en boucle locale. Ne pas utiliser Funnel.
 
 Les photos sont traitées avec Tesseract et supprimées après reconnaissance.
 La transcription doit être relue. Aucun texte OCR n'est envoyé automatiquement

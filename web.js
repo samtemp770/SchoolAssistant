@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 let selected, grades;
 async function api(path, options={}) {
   const response=await fetch(path,{...options,headers:{"X-School-Request":"1",...options.headers}});
+  if(response.status===401){location.replace("/");throw Error("Session expirée");}
   const body=await response.json();
   if(!response.ok) throw Error(typeof body.detail==="string"?body.detail:"Demande invalide");
   return body;
@@ -47,4 +48,5 @@ $("ocr").onclick=()=>busy($("ocr"),async()=>{const file=$("photo").files[0],prof
 $("ask").onclick=()=>busy($("ask"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");const result=await api("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true})});if(selected===profile)$("answer").textContent=result.text;});
 $("useocr").onclick=()=>{if(!$("ocrtext").value.trim()){ $("status").textContent="Le texte reconnu est vide.";return;}if($("ai").hidden){$("status").textContent="Connexion ChatGPT personnelle requise.";return;}$("question").value=$("ocrtext").value.slice(0,4000);$("consent").checked=false;$("question").focus();};
 $("assessment").onclick=()=>busy($("assessment"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");await api("/api/assessment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true,count:Number($("count").value)})});if(selected===profile){await library();$("answer").textContent="Évaluation et corrigé disponibles dans la bibliothèque. Vérifiez le contenu avant impression.";}});
+$("logout").onclick=()=>busy($("logout"),async()=>{await api("/api/logout",{method:"POST"});location.replace("/");});
 init().catch(e=>$("status").textContent=e.message);

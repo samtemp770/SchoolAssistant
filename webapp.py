@@ -11,14 +11,16 @@ import secrets
 import sqlite3
 import subprocess
 import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
 from pathlib import Path
 from contextlib import closing
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from PIL import Image, ImageOps, UnidentifiedImageError
+from fastapi.responses import FileResponse, JSONResponse, Response
+from PIL import Image, ImageOps, ImageDraw, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from profiles import profiles, worksheet
 from assessment import parse_assessment, save_assessment
@@ -26,7 +28,8 @@ from assessment import parse_assessment, save_assessment
 HERE = Path(__file__).resolve().parent
 ORIGIN = "http://127.0.0.1:8765"
 LIMIT = 8 * 1024 * 1024
-security = HTTPBasic(auto_error=False)
+SESSION_TTL = 12 * 60 * 60
+COOKIE = "school_session"
 
 
 def digest(password, salt):
@@ -64,6 +67,11 @@ class Question(BaseModel):
     consent: bool
 
 
+class Login(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=1, max_length=128)
+
+
 class AssessmentRequest(Question):
     count: Literal[5, 10] = 10
 
@@ -77,14 +85,42 @@ def create_app():
     profiles(root / "profils.json")
     private_json(root / "parents.json")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    origins = {"127.0.0.1:8765": ORIGIN}
+    public_origin = os.environ.get("SCHOOL_HTTPS_ORIGIN","")
+    if public_origin:
+        parsed = urlsplit(public_origin)
+        if (parsed.scheme != "https" or not parsed.hostname or
+            not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net", parsed.hostname) or
+            public_origin != "https://" + parsed.hostname):
+            raise ValueError("Origine HTTPS Tailscale invalide")
+        origins[parsed.hostname] = public_origin
+    sessions = {}
+    failures = []
+    mutex = threading.Lock()
+
+    def session_key(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def session_user(request):
+        token = request.cookies.get(COOKIE,"")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
+            return None
+        with mutex:
+            entry = sessions.get(session_key(token))
+            if not entry or entry[1] <= time.monotonic():
+                sessions.pop(session_key(token),None)
+                return None
+            name = entry[0]
+        record = private_json(root/"parents.json").get(name)
+        return {"name":name,"ai":record.get("ai") is True} if record else None
 
     @app.middleware("http")
     async def guard(request, call_next):
-        from fastapi.responses import JSONResponse
-        if request.headers.get("host") != "127.0.0.1:8765":
+        origin = origins.get(request.headers.get("host"))
+        if not origin:
             return JSONResponse({"detail": "Hôte refusé"}, status_code=403)
         if request.method not in ("GET", "HEAD") and (
-            request.headers.get("origin") != ORIGIN or request.headers.get("x-school-request") != "1"
+            request.headers.get("origin") != origin or request.headers.get("x-school-request") != "1"
         ):
             return JSONResponse({"detail": "Origine refusée"}, status_code=403)
         response = await call_next(request)
@@ -96,17 +132,49 @@ def create_app():
         })
         return response
 
-    def parent(creds: HTTPBasicCredentials | None = Depends(security)):
-        users = private_json(root / "parents.json")
-        entry = users.get(creds.username, {}) if creds else {}
-        salt = entry.get("salt", "00" * 16)
-        pw = creds.password if creds else ""
-        if len(pw) > 128:
-            pw = ""
-        match = hmac.compare_digest(digest(pw, salt), entry.get("hash", "00" * 64))
-        if not creds or not entry or not match:
-            raise HTTPException(401, "Connexion requise", headers={"WWW-Authenticate": 'Basic realm="SchoolAssistant"'})
-        return {"name": creds.username, "ai": entry.get("ai") is True}
+    def parent(request: Request):
+        user = session_user(request)
+        if not user:
+            raise HTTPException(401, "Connexion requise")
+        return user
+
+    @app.post("/api/login")
+    def login(body: Login, request: Request):
+        now = time.monotonic()
+        with mutex:
+            failures[:] = [x for x in failures if now-x < 60]
+            if len(failures) >= 12:
+                raise HTTPException(429,"Trop de tentatives. Réessayez dans une minute.")
+            failures.append(now)
+        entry = private_json(root/"parents.json").get(body.username,{})
+        salt = entry.get("salt","00"*16)
+        match = hmac.compare_digest(digest(body.password,salt),entry.get("hash","00"*64))
+        if not entry or not match:
+            raise HTTPException(401,"Identifiants incorrects")
+        token = secrets.token_urlsafe(32)
+        with mutex:
+            failures.remove(now) if now in failures else None
+            for key, value in list(sessions.items()):
+                if value[1] <= now:
+                    sessions.pop(key)
+            if len(sessions) >= 64:
+                raise HTTPException(429,"Trop de sessions. Déconnectez-vous sur un autre appareil.")
+            old = request.cookies.get(COOKIE,"")
+            sessions.pop(session_key(old),None)
+            sessions[session_key(token)] = (body.username, now+SESSION_TTL)
+        result = JSONResponse({"ok":True})
+        result.set_cookie(COOKIE,token,max_age=SESSION_TTL,httponly=True,
+            samesite="strict",secure=origins[request.headers["host"]].startswith("https://"),path="/")
+        return result
+
+    @app.post("/api/logout")
+    def logout(request: Request):
+        with mutex:
+            sessions.pop(session_key(request.cookies.get(COOKIE,"")),None)
+        response = JSONResponse({"ok":True})
+        response.delete_cookie(COOKIE,path="/",httponly=True,samesite="strict",
+            secure=origins[request.headers["host"]].startswith("https://"))
+        return response
 
     def level(name):
         levels = profiles(root / "profils.json")
@@ -133,14 +201,41 @@ def create_app():
         return result.stdout.strip()
 
     @app.get("/")
-    def home(user=Depends(parent)):
-        return FileResponse(HERE / "web.html", media_type="text/html")
+    def home(request: Request):
+        page = "web.html" if session_user(request) else "login.html"
+        return FileResponse(HERE / page, media_type="text/html")
 
     @app.get("/assets/{name}")
-    def asset(name: str, user=Depends(parent)):
-        if name not in ("web.css", "web.js"):
+    def asset(name: str):
+        if name not in ("web.css", "web.js", "login.js"):
             raise HTTPException(404)
         return FileResponse(HERE / name, media_type="text/css" if name.endswith(".css") else "application/javascript")
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return JSONResponse({
+            "name":"SchoolAssistant","short_name":"School",
+            "start_url":"/","scope":"/","display":"standalone",
+            "background_color":"#f4f7f1","theme_color":"#25634d",
+            "icons":[{"src":f"/icon/{n}.png","sizes":f"{n}x{n}","type":"image/png","purpose":"any"} for n in (192,512)]
+        }, media_type="application/manifest+json")
+
+    @app.get("/icon/{size}.png")
+    def icon(size: int):
+        if size not in (180,192,512):
+            raise HTTPException(404)
+        image = Image.new("RGB",(512,512),"#25634d")
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((76,127,254,391),radius=28,fill="#f4f7f1")
+        draw.rounded_rectangle((258,127,436,391),radius=28,fill="#f4f7f1")
+        draw.line((256,141,256,397),fill="#25634d",width=10)
+        for start,end in ((109,218),(294,403)):
+            for y in (190,236,282):
+                draw.rounded_rectangle((start,y,end,y+12),radius=6,fill="#8bae9b")
+        image = image.resize((size,size),Image.Resampling.LANCZOS)
+        data = io.BytesIO()
+        image.save(data,format="PNG")
+        return Response(data.getvalue(),media_type="image/png")
 
     @app.get("/api/profiles")
     def list_profiles(user=Depends(parent)):

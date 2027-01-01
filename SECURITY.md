@@ -36,9 +36,11 @@ URL de connexion, information personnelle ni copie de configuration réelle.
 ## Pilote web
 
 Limiter l'écoute à la boucle locale et utiliser un tunnel SSH authentifié.
-Ne pas publier ce port sur Internet ou sur un LAN. HTTP Basic est protégé
-par le tunnel, mais le navigateur peut garder les identifiants en mémoire
-durant sa session. Fermer le navigateur privé à la fin de l'utilisation.
+Ne pas publier ce port sur Internet ou sur un LAN. Tailscale Serve peut fournir
+une origine HTTPS privée explicitement configurée. Les sessions sont conservées
+en mémoire serveur (12 heures maximum), avec cookie HttpOnly et SameSite Strict,
+Secure sur HTTPS, et déconnexion explicite. Aucun cache hors ligne de données.
+Un redémarrage du service termine toutes les sessions web.
 Les deux parents autorisés ont accès à tous les profils et corrigés.
 Le hachage des mots de passe est salé avec scrypt. Le pilote ne remplace
 pas un service HTTPS avec gestion indépendante des sessions et des passkeys.
