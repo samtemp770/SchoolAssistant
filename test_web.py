@@ -33,6 +33,42 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/pdf/a/{self.folder}/evaluation").status_code,200)
         self.assertEqual(self.client.get(f"/api/pdf/b/{self.folder}/evaluation").status_code,404)
 
+    def test_pdf_view_print_pages_and_permissions(self):
+        from PIL import Image
+        from io import BytesIO
+        from reportlab.pdfgen.canvas import Canvas
+        from reportlab.lib.pagesizes import A4
+        file=Path(self.temp.name)/"library"/self.folder/"evaluation.pdf"
+        pdf=Canvas(str(file),pagesize=A4)
+        for label in ("Page un","Page deux"):
+            pdf.drawString(50,780,label)
+            pdf.showPage()
+        pdf.save()
+        base=f"/api/pdf/a/{self.folder}/evaluation"
+        anonymous=TestClient(self.client.app,base_url=ORIGIN)
+        for suffix in ("","/view","/page/1"):
+            self.assertEqual(anonymous.get(base+suffix).status_code,401)
+            self.assertEqual(self.client.get(base.replace("/a/","/b/")+suffix).status_code,404)
+        view=self.client.get(base+"/view")
+        self.assertEqual(view.status_code,200)
+        self.assertIn('id="printpdf"',view.text)
+        self.assertIn(base+"/page/1",view.text)
+        self.assertIn(base+"/page/2",view.text)
+        self.assertIn("no-store",view.headers["cache-control"])
+        self.assertIn("attachment",self.client.get(base).headers["content-disposition"])
+        self.assertIn("inline",self.client.get(base+"?inline=true").headers["content-disposition"])
+        self.assertEqual(self.client.get(base+"/page/3").status_code,404)
+        self.assertEqual(self.client.get(base+"/page/0").status_code,404)
+        for n in (1,2):
+            response=self.second.get(base+f"/page/{n}")
+            self.assertEqual(response.status_code,200,response.text[:150])
+            self.assertEqual(response.headers["content-type"],"image/png")
+            self.assertEqual(response.headers["cache-control"],"no-store")
+            with Image.open(BytesIO(response.content)) as img:
+                self.assertEqual(img.height,2600)
+                self.assertGreater(img.width,1800)
+        self.assertEqual(self.client.get("/assets/pdf-view.js").status_code,200)
+
     def test_generation_and_origin(self):
         self.assertEqual(self.client.post("/api/generate/b").status_code,403)
         self.assertEqual(self.client.post("/api/generate/b",headers=self.headers).status_code,200)

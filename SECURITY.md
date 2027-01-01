@@ -66,3 +66,9 @@ n'affecte aucun service scolaire. Aucun identifiant scolaire n'est demandé.
 Inclure agenda.sqlite3 dans les sauvegardes chiffrées ; les suppressions locales
 ne suppriment pas les sauvegardes existantes. Ne pas transmettre de données
 personnelles à l'assistant.
+
+
+Les aperçus PDF et leurs images sont soumis aux mêmes vérifications de session
+et de profil que le téléchargement. Ils sont générés en mémoire par Poppler,
+sans cache persistant, avec une limite de taille, de pages, de temps et de
+concurrence. Maintenir le paquet système poppler-utils à jour.

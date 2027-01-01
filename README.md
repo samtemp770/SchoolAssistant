@@ -189,3 +189,14 @@ supprimer. La préparation d'une révision préremplit seulement l'assistant ;
 aucun texte n'est envoyé automatiquement à ChatGPT. Aucun identifiant
 ÉcoleDirecte, jeton, connexion automatisée ou écriture distante n'est utilisé.
 Un éventuel connecteur officiel est une évolution séparée.
+
+
+## Visionneuse PDF et impression
+
+Installer le paquet Debian `poppler-utils` (commande `pdftoppm`).
+Chaque PDF existant dispose d'une vue authentifiée : les pages sont rendues
+localement en PNG à haute résolution (2600 pixels sur le côté long), sans
+fichiers d'aperçu persistants. Le bouton Imprimer ouvre le dialogue du
+navigateur une fois toutes les pages chargées, avec une mise en page A4.
+Le PDF original reste téléchargeable ou ouvrable dans le lecteur natif.
+L'impression nécessite une imprimante configurée sur l'appareil du parent.

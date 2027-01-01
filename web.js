@@ -21,7 +21,11 @@ async function library() {
     const label=document.createElement("span");label.textContent=(entry.title||"Exercice rapide")+" · "+entry.created;
     const links=document.createElement("div");
     for(const [kind,name] of [["evaluation","Sujet PDF"],["corrige","Corrigé PDF"]]){
-      const a=document.createElement("a");a.textContent=name;a.href="/api/pdf/"+[profile,entry.folder,kind].map(encodeURIComponent).join("/");links.append(a);
+      const group=document.createElement("span");group.className="document-actions";
+      const base="/api/pdf/"+[profile,entry.folder,kind].map(encodeURIComponent).join("/");
+      const a=document.createElement("a");a.textContent=name+" · Voir / imprimer";a.href=base+"/view";
+      const download=document.createElement("a");download.textContent="Télécharger";download.href=base;download.setAttribute("aria-label","Télécharger "+name);
+      group.append(a,download);links.append(group);
     }row.append(label,links);$("library").append(row);
   }
 }

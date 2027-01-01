@@ -24,3 +24,5 @@
 !/passkeys.py
 !/passkey.js
 !/test_passkeys.py
+!/pdf-view.js
+!/test_pdf_view.mjs

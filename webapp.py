@@ -13,14 +13,16 @@ import subprocess
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from pathlib import Path
 from contextlib import closing
 from datetime import date
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 from PIL import Image, ImageOps, ImageDraw, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from profiles import profiles, worksheet
@@ -129,6 +131,7 @@ def create_app():
     sessions = {}
     failures = []
     mutex = threading.Lock()
+    preview_slots = threading.BoundedSemaphore(2)
 
     def session_key(token):
         return hashlib.sha256(token.encode()).hexdigest()
@@ -323,7 +326,7 @@ def create_app():
 
     @app.get("/assets/{name}")
     def asset(name: str):
-        if name not in ("web.css", "web.js", "login.js", "passkey.js"):
+        if name not in ("web.css", "web.js", "login.js", "passkey.js", "pdf-view.js"):
             raise HTTPException(404)
         return FileResponse(HERE / name, media_type="text/css" if name.endswith(".css") else "application/javascript")
 
@@ -433,8 +436,7 @@ def create_app():
         folder = worksheet(root / "profils.json", profile, root / "library")
         return {"folder": folder.name}
 
-    @app.get("/api/pdf/{profile}/{folder}/{kind}")
-    def pdf(profile: str, folder: str, kind: str, user=Depends(parent)):
+    def pdf_path(profile, folder, kind):
         level(profile)
         if kind not in ("evaluation", "corrige") or not re.fullmatch(r"(?:ai-)?(cp|cm1)-[a-zA-Z0-9_]+", folder):
             raise HTTPException(404)
@@ -443,7 +445,59 @@ def create_app():
         path = root / "library" / folder / (kind + ".pdf")
         if not found or not path.is_file() or path.resolve() != path:
             raise HTTPException(404)
-        return FileResponse(path, media_type="application/pdf", filename=kind + ".pdf")
+        return path
+
+    def preview_count(path):
+        try:
+            if path.stat().st_size>32*1024*1024:
+                raise ValueError()
+            with path.open("rb") as file:
+                count=len(PdfReader(file).pages)
+            if not 1<=count<=20:
+                raise ValueError()
+            return count
+        except (OSError, PdfReadError, ValueError):
+            raise HTTPException(422,"Aperçu indisponible pour ce document. Téléchargez le PDF.")
+
+    @app.get("/api/pdf/{profile}/{folder}/{kind}")
+    def pdf(profile: str, folder: str, kind: str, inline: bool=False, user=Depends(parent)):
+        path=pdf_path(profile,folder,kind)
+        return FileResponse(path, media_type="application/pdf", filename=kind+".pdf",
+                            content_disposition_type="inline" if inline else "attachment")
+
+    @app.get("/api/pdf/{profile}/{folder}/{kind}/view", response_class=HTMLResponse)
+    def pdf_view(profile: str, folder: str, kind: str, user=Depends(parent)):
+        path=pdf_path(profile,folder,kind)
+        count=preview_count(path)
+        # Only previously validated profile and document identifiers are encoded into URLs.
+        base="/api/pdf/"+"/".join(quote(part,safe="") for part in (profile,folder,kind))
+        title="Sujet de l’évaluation" if kind=="evaluation" else "Corrigé de l’évaluation"
+        pages="".join(f'<div class="pdf-sheet"><img src="{base}/page/{n}" alt="Page {n} sur {count}" width="1840" height="2600"></div>' for n in range(1,count+1))
+        return HTMLResponse(f"""<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} - SchoolAssistant</title><link rel="stylesheet" href="/assets/web.css"><script defer src="/assets/pdf-view.js"></script></head>
+<body class="pdf-view"><header class="pdf-toolbar"><a href="/" class="pdf-back">← SchoolAssistant</a><div class="pdf-heading"><h1>{title}</h1><p>{count} page{"s" if count>1 else ""} · A4</p></div>
+<div class="pdf-controls"><button id="printpdf" type="button" disabled>Imprimer</button><a href="{base}">Télécharger le PDF</a><a href="{base}?inline=true" target="_blank" rel="noopener noreferrer">Ouvrir le PDF original</a></div>
+<p id="pdfstatus" role="status">Chargement des pages…</p></header>
+<main id="pdfpages" class="pdf-pages">{pages}</main></body></html>""")
+
+    @app.get("/api/pdf/{profile}/{folder}/{kind}/page/{page}")
+    def pdf_page(profile: str, folder: str, kind: str, page: int, user=Depends(parent)):
+        path=pdf_path(profile,folder,kind)
+        if not 1<=page<=preview_count(path):
+            raise HTTPException(404,"Page introuvable")
+        if not preview_slots.acquire(timeout=20):
+            raise HTTPException(503,"Aperçu occupé. Réessayez.")
+        try:
+            result=subprocess.run(["pdftoppm","-f",str(page),"-l",str(page),"-scale-to","2600",
+                                   "-png","-singlefile",str(path)],capture_output=True,timeout=20,check=True)
+            if not result.stdout.startswith(b"\x89PNG\r\n\x1a\n") or len(result.stdout)>16*1024*1024:
+                raise ValueError()
+            return Response(result.stdout,media_type="image/png")
+        except (subprocess.SubprocessError,OSError,ValueError):
+            raise HTTPException(503,"Aperçu indisponible. Téléchargez le PDF original.")
+        finally:
+            preview_slots.release()
 
     @app.post("/api/ocr/{profile}")
     async def ocr(profile: str, request: Request, lang: str = "fra+heb", user=Depends(parent)):
