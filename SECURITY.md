@@ -45,3 +45,13 @@ Les deux parents autorisés ont accès à tous les profils et corrigés.
 Le hachage des mots de passe est salé avec scrypt. Le pilote ne remplace
 pas un service HTTPS avec gestion indépendante des sessions et des passkeys.
 Ne jamais envoyer automatiquement de texte OCR ou de document nominatif.
+
+Passkeys use the py_webauthn library and require user verification,
+a one-use expiring challenge, the configured HTTPS origin and RP ID,
+and an account-bound credential. Registration requires an existing parent
+session and is enabled only in private setup mode. Authentication challenges
+are bound to a short-lived HttpOnly browser cookie. Only public keys are
+retained. When passkey-only mode is enabled, password login and enrollment
+are disabled at the server. Keep setup mode inaccessible from the public
+internet. Public exposure increases the denial-of-service and application
+attack surface even with passkeys.

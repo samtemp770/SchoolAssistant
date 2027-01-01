@@ -30,8 +30,16 @@ function select(name) {
   for(const b of $("profiles").children)b.setAttribute("aria-pressed",String(b.dataset.profile===name));
   return library();
 }
+async function passkeyPanel(){
+  const cfg=await api("/api/auth-mode");
+  if(cfg.mode==="setup"&&cfg.passkeys){
+    const status=await api("/api/passkeys/status");$("passkeypanel").hidden=false;
+    $("passkeystate").textContent=status.tested?"Passkey enregistrée et testée.":status.registered?"Passkey enregistrée. Déconnectez-vous puis reconnectez-vous avec elle.":"Enregistrez une passkey sur votre appareil.";
+  }
+}
+$("registerpasskey").onclick=()=>busy($("registerpasskey"),async()=>{await pkCeremony("register");await passkeyPanel();});
 async function init(){
-  const data=await api("/api/profiles");grades=data.profiles;$("parent").textContent=data.parent.name;
+  await passkeyPanel();const data=await api("/api/profiles");grades=data.profiles;$("parent").textContent=data.parent.name;
   for(const [name,grade] of Object.entries(grades)){
     const b=document.createElement("button");b.dataset.profile=name;b.textContent=name.charAt(0).toUpperCase()+name.slice(1)+" · "+grade;
     b.addEventListener("click",()=>select(name).catch(e=>$("status").textContent=e.message));$("profiles").append(b);

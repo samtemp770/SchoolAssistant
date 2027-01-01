@@ -21,3 +21,6 @@
 !/test_assessment.py
 !/login.html
 !/login.js
+!/passkeys.py
+!/passkey.js
+!/test_passkeys.py

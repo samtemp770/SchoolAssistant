@@ -24,6 +24,7 @@ from PIL import Image, ImageOps, ImageDraw, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from profiles import profiles, worksheet
 from assessment import parse_assessment, save_assessment
+from passkeys import Passkeys
 
 HERE = Path(__file__).resolve().parent
 ORIGIN = "http://127.0.0.1:8765"
@@ -72,6 +73,15 @@ class Login(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class PasskeyStart(BaseModel):
+    username: str = Field(min_length=1,max_length=32)
+
+
+class PasskeyFinish(BaseModel):
+    flow: str = Field(pattern=r"^[a-zA-Z0-9_-]{43}$")
+    credential: dict
+
+
 class AssessmentRequest(Question):
     count: Literal[5, 10] = 10
 
@@ -94,6 +104,16 @@ def create_app():
             public_origin != "https://" + parsed.hostname):
             raise ValueError("Origine HTTPS Tailscale invalide")
         origins[parsed.hostname] = public_origin
+    passkey_mode = os.environ.get("SCHOOL_PASSKEY_MODE","off")
+    if passkey_mode not in ("off","setup","only"):
+        raise ValueError("Mode passkey invalide")
+    keys = None
+    if passkey_mode != "off":
+        if not public_origin:
+            raise ValueError("Origine HTTPS nécessaire")
+        keys = Passkeys(root/"passkeys.sqlite3",urlsplit(public_origin).hostname,public_origin)
+        if passkey_mode == "only" and (not private_json(root/"parents.json") or not all(s["tested"] for s in keys.state(private_json(root/"parents.json")).values())):
+            raise ValueError("Chaque parent doit tester sa passkey avant activation")
     sessions = {}
     failures = []
     mutex = threading.Lock()
@@ -119,10 +139,16 @@ def create_app():
         origin = origins.get(request.headers.get("host"))
         if not origin:
             return JSONResponse({"detail": "Hôte refusé"}, status_code=403)
+        if passkey_mode == "only" and origin != public_origin:
+            return JSONResponse({"detail":"Utiliser l'adresse HTTPS"},status_code=403)
         if request.method not in ("GET", "HEAD") and (
             request.headers.get("origin") != origin or request.headers.get("x-school-request") != "1"
         ):
             return JSONResponse({"detail": "Origine refusée"}, status_code=403)
+        if request.method == "POST" and (request.url.path.startswith("/api/passkeys/") or request.url.path == "/api/login"):
+            length = request.headers.get("content-length","")
+            if not length.isascii() or not length.isdecimal() or len(length)>8 or int(length)>65536:
+                return JSONResponse({"detail":"Requête trop volumineuse ou taille inconnue"},status_code=413)
         response = await call_next(request)
         response.headers.update({
             "Cache-Control": "no-store",
@@ -138,8 +164,27 @@ def create_app():
             raise HTTPException(401, "Connexion requise")
         return user
 
+    def new_session(username,request):
+        now = time.monotonic()
+        token = secrets.token_urlsafe(32)
+        with mutex:
+            for key, value in list(sessions.items()):
+                if value[1] <= now:
+                    sessions.pop(key)
+            old = request.cookies.get(COOKIE,"")
+            sessions.pop(session_key(old),None)
+            if len(sessions) >= 64:
+                raise HTTPException(429,"Trop de sessions. Déconnectez-vous sur un autre appareil.")
+            sessions[session_key(token)] = (username,now+SESSION_TTL)
+        result = JSONResponse({"ok":True})
+        result.set_cookie(COOKIE,token,max_age=SESSION_TTL,httponly=True,
+            samesite="strict",secure=origins[request.headers["host"]].startswith("https://"),path="/")
+        return result
+
     @app.post("/api/login")
     def login(body: Login, request: Request):
+        if passkey_mode == "only":
+            raise HTTPException(403,"Connexion par mot de passe désactivée")
         now = time.monotonic()
         with mutex:
             failures[:] = [x for x in failures if now-x < 60]
@@ -151,20 +196,70 @@ def create_app():
         match = hmac.compare_digest(digest(body.password,salt),entry.get("hash","00"*64))
         if not entry or not match:
             raise HTTPException(401,"Identifiants incorrects")
-        token = secrets.token_urlsafe(32)
         with mutex:
-            failures.remove(now) if now in failures else None
-            for key, value in list(sessions.items()):
-                if value[1] <= now:
-                    sessions.pop(key)
-            if len(sessions) >= 64:
-                raise HTTPException(429,"Trop de sessions. Déconnectez-vous sur un autre appareil.")
-            old = request.cookies.get(COOKIE,"")
-            sessions.pop(session_key(old),None)
-            sessions[session_key(token)] = (body.username, now+SESSION_TTL)
-        result = JSONResponse({"ok":True})
-        result.set_cookie(COOKIE,token,max_age=SESSION_TTL,httponly=True,
-            samesite="strict",secure=origins[request.headers["host"]].startswith("https://"),path="/")
+            if now in failures:
+                failures.remove(now)
+        return new_session(body.username,request)
+
+    @app.get("/api/auth-mode")
+    def auth_mode(request: Request):
+        return {"mode":passkey_mode,"passkeys":keys is not None and origins[request.headers["host"]] == public_origin}
+
+    def require_https(request):
+        if not keys or origins[request.headers["host"]] != public_origin:
+            raise HTTPException(403,"La passkey nécessite l’adresse HTTPS officielle")
+
+    @app.get("/api/passkeys/status")
+    def passkey_status(request: Request,user=Depends(parent)):
+        require_https(request)
+        return keys.state([user["name"]])[user["name"]]
+
+    @app.post("/api/passkeys/register/start")
+    def begin_register(request: Request,user=Depends(parent)):
+        require_https(request)
+        if passkey_mode != "setup":
+            raise HTTPException(403,"Enregistrement désactivé")
+        try:
+            return keys.begin_registration(user["name"],session_key(request.cookies[COOKIE]))
+        except Exception:
+            raise HTTPException(400,"Impossible de créer une passkey")
+
+    @app.post("/api/passkeys/register/finish")
+    def finish_register(body: PasskeyFinish,request: Request,user=Depends(parent)):
+        require_https(request)
+        if passkey_mode != "setup":
+            raise HTTPException(403,"Enregistrement désactivé")
+        try:
+            keys.finish_registration(user["name"],session_key(request.cookies[COOKIE]),body.flow,body.credential)
+            return {"ok":True}
+        except Exception:
+            raise HTTPException(400,"Passkey non enregistrée")
+
+    @app.post("/api/passkeys/login/start")
+    def begin_passkey(body: PasskeyStart,request: Request):
+        require_https(request)
+        binding=secrets.token_urlsafe(32)
+        try:
+            result=JSONResponse(keys.begin_authentication(body.username,session_key(binding)))
+            result.set_cookie("school_flow",binding,max_age=180,secure=True,httponly=True,samesite="strict",path="/")
+            return result
+        except Exception:
+            raise HTTPException(400,"Passkey indisponible. Réessayez.")
+
+    @app.post("/api/passkeys/login/finish")
+    def finish_passkey(body: PasskeyFinish,request: Request):
+        require_https(request)
+        binding=request.cookies.get("school_flow","")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{43}",binding):
+            raise HTTPException(401,"Demande expirée")
+        try:
+            name=keys.finish_authentication(body.flow,body.credential,session_key(binding))
+            if name not in private_json(root/"parents.json"):
+                raise ValueError("Compte inconnu")
+        except Exception:
+            raise HTTPException(401,"Passkey refusée")
+        result=new_session(name,request)
+        result.delete_cookie("school_flow",path="/",secure=True,httponly=True,samesite="strict")
         return result
 
     @app.post("/api/logout")
@@ -207,7 +302,7 @@ def create_app():
 
     @app.get("/assets/{name}")
     def asset(name: str):
-        if name not in ("web.css", "web.js", "login.js"):
+        if name not in ("web.css", "web.js", "login.js", "passkey.js"):
             raise HTTPException(404)
         return FileResponse(HERE / name, media_type="text/css" if name.endswith(".css") else "application/javascript")
 

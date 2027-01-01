@@ -153,3 +153,27 @@ les relire avant impression. Le pilote accepte les questions textuelles,
 pas les schémas ou tableaux complexes. Le rendu hébreu utilise Pillow avec
 RAQM et la police DejaVu Sans. Les lignes contenant de l'hébreu sont
 imprimables mais ne sont pas sélectionnables comme texte dans le PDF.
+
+## Passkeys
+
+Use the exact HTTPS hostname configured in SCHOOL_HTTPS_ORIGIN throughout
+enrollment and sign-in. Keep the application private during enrollment.
+Set SCHOOL_PASSKEY_MODE=setup only via local administrator configuration.
+Install the pinned webauthn package, run the cryptographic tests, then sign in
+with the existing parent password, enroll a passkey, sign out, and verify
+the new passkey by signing back in. Repeat for every authorized parent.
+The server stores public credentials and sign counters in passkeys.sqlite3
+within the private family data directory.
+
+Set SCHOOL_PASSKEY_MODE=only after every parent has verified a passkey.
+The application refuses startup in this mode if an account has no tested
+passkey; the password login API and further enrollment are disabled. The
+private loopback origin is also disabled in this mode. A service restart
+invalidates existing web sessions.
+
+To recover or enroll an additional passkey, first disable external exposure,
+keep access limited to the private network, then revert to setup mode
+through the local administrator. Never publish setup mode. Do not copy
+credentials across unrelated hostnames. A domain change requires enrolling
+new passkeys. Backup of the private database and other family files remains
+the administrator's responsibility.
