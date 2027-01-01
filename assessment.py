@@ -187,3 +187,83 @@ def save_assessment(root, profile, grade, data, model, font_path=FONT):
     except Exception:
         shutil.rmtree(folder)
         raise
+
+
+def parse_revision(stdout):
+    if "[OK] Réponse terminée\n" in stdout:
+        stdout=stdout.split("[OK] Réponse terminée\n",1)[1]
+    raw=stdout.strip()
+    if len(raw)>25000:
+        raise ValueError("Réponse trop longue")
+    fence=re.fullmatch(r"```(?:json)?\s*\n(.*?)\n```",raw,re.S)
+    data=json.loads(fence.group(1) if fence else raw)
+    if not isinstance(data,dict) or set(data)!={"title","sections"}:
+        raise ValueError("Structure invalide")
+    sections=data["sections"]
+    if not isinstance(sections,list) or not 2<=len(sections)<=8:
+        raise ValueError("Sections invalides")
+    result={"title":clean_text(data["title"],120),"sections":[]}
+    for section in sections:
+        if not isinstance(section,dict) or set(section)!={"heading","text"}:
+            raise ValueError("Section invalide")
+        result["sections"].append({"heading":clean_text(section["heading"],100),
+                                   "text":clean_text(section["text"],1000)})
+    return result
+
+
+def render_revision(path,data,grade,font_path):
+    if not features.check("raqm"):
+        raise ValueError("Support du texte bidirectionnel absent")
+    pdfmetrics.registerFont(TTFont("SchoolUnicode",font_path))
+    pdf=Canvas(str(path),pagesize=A4)
+    pdf.setTitle("Fiche de révision | "+data["title"])
+    width=497
+    size=16 if grade=="CP" else 13
+    step=size+8
+    page=0
+    def start():
+        nonlocal page
+        if page: pdf.showPage()
+        page+=1
+        pdf.setFillColorRGB(.12,.23,.20)
+        pdf.setFont("Helvetica-Bold",12)
+        pdf.drawString(49,789,"FICHE DE RÉVISION  /  "+grade)
+        pdf.setFont("Helvetica",10)
+        pdf.drawRightString(546,32,str(page))
+        y=750
+        for line in lines_for(data["title"],font_path,20,width):
+            draw_line(pdf,line,49,y,width,20,font_path)
+            y-=28
+        return y-18
+    y=start()
+    for section in data["sections"]:
+        heading=lines_for(section["heading"],font_path,16,width)
+        if y-len(heading)*24-step<65:y=start()
+        pdf.setFillColorRGB(.15,.39,.30)
+        for line in heading:
+            draw_line(pdf,line,49,y,width,16,font_path);y-=24
+        pdf.setFillColorRGB(.12,.23,.20)
+        for line in lines_for(section["text"],font_path,size,width):
+            if y<65:y=start()
+            draw_line(pdf,line,49,y,width,size,font_path);y-=step
+        y-=18
+    pdf.save()
+
+
+def save_revision(root,profile,grade,data,model,font_path=FONT):
+    root=Path(root).resolve(strict=True)
+    if root.stat().st_uid!=os.getuid() or root.stat().st_mode & 0o077:
+        raise PermissionError("Stockage privé requis")
+    if grade not in ("CP","CM1"):
+        raise ValueError("Niveau invalide")
+    folder=Path(tempfile.mkdtemp(prefix="revision-"+grade.lower()+"-",dir=root))
+    try:
+        render_revision(folder/"revision.pdf",data,grade,font_path)
+        (folder/"metadata.json").write_text(json.dumps({"title":data["title"],"model":model,"kind":"revision"},ensure_ascii=False))
+        for file in folder.iterdir():file.chmod(0o600)
+        with closing(sqlite3.connect(root/"library.sqlite3")) as db,db:
+            db.execute("INSERT INTO sheets(profile,folder) VALUES (?,?)",(profile,folder.name))
+        return folder
+    except Exception:
+        shutil.rmtree(folder)
+        raise

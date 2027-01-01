@@ -8,7 +8,7 @@ PY="${SCHOOL_PYTHON:-python3}"
 BASE="$HOME/.local/opt/schoolassistant"
 mkdir -p "$BASE/releases"
 release="$(mktemp -d "$BASE/releases/v0.3.XXXXXXXX")"
-for f in assistant.mjs test_auth.mjs school.py profiles.py test_school.py requirements.txt README.md SECURITY.md LICENSE webapp.py web.html web.css web.js pdf-view.js test_pdf_view.mjs login.html login.js passkeys.py passkey.js test_passkeys.py test_web.py assessment.py test_assessment.py; do
+for f in assistant.mjs test_auth.mjs school.py profiles.py test_school.py requirements.txt README.md SECURITY.md LICENSE webapp.py web.html web.css web.js pdf-view.js test_pdf_view.mjs login.html login.js passkeys.py passkey.js test_passkeys.py test_web.py assessment.py test_assessment.py documents.py; do
   [[ -f "$f" && ! -L "$f" ]]
   install -m 600 "$f" "$release/"
 done

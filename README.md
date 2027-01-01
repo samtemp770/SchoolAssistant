@@ -200,3 +200,15 @@ fichiers d'aperçu persistants. Le bouton Imprimer ouvre le dialogue du
 navigateur une fois toutes les pages chargées, avec une mise en page A4.
 Le PDF original reste téléchargeable ou ouvrable dans le lecteur natif.
 L'impression nécessite une imprimante configurée sur l'appareil du parent.
+
+
+## Pièces jointes et fiches de révision
+
+Ajouter jusqu’à trois captures d'ÉcoleDirecte à un devoir (5 Mo par image,
+8 Mo au total). Les images sont normalisées en JPEG dans la base familiale
+et sont supprimées localement avec le devoir. L'assistant accepte jusqu'à
+trois fichiers PDF, Word DOCX, texte UTF-8 ou images, 8 Mo chacun. La lecture
+reste locale (Poppler, Tesseract et prlimit), jusqu'à 12 pages par PDF dont
+6 pages sans texte, et 12 000 caractères agrégés. Relire le texte avant de
+consentir à son envoi. Les fiches de révision PDF sont distinctes des
+évaluations et des corrigés, et disposent de la même visionneuse.

@@ -72,3 +72,12 @@ Les aperçus PDF et leurs images sont soumis aux mêmes vérifications de sessio
 et de profil que le téléchargement. Ils sont générés en mémoire par Poppler,
 sans cache persistant, avec une limite de taille, de pages, de temps et de
 concurrence. Maintenir le paquet système poppler-utils à jour.
+
+
+Les captures de devoirs sont réencodées sans métadonnées et enregistrées
+dans la base privée existante (plafond familial de 128 Mio), avec contrôle
+du profil et suppression en cascade. Les fichiers de l'assistant sont lus
+dans des répertoires temporaires privés avec tailles, pages, délais et limites
+de processus. Les fichiers bruts ne sont jamais envoyés à ChatGPT ; seul le
+texte relu et la demande explicite sont transmis avec consentement. Les
+sauvegardes historiques peuvent conserver des captures supprimées.

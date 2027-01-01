@@ -152,6 +152,76 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.client.delete(path,headers=self.headers).status_code,200)
         self.assertEqual(self.second.get("/api/agenda/a").json(),[])
 
+    def test_captures_private_and_cascade(self):
+        import base64,sqlite3
+        from io import BytesIO
+        from PIL import Image
+        stream=BytesIO();Image.new("RGB",(200,100),"white").save(stream,format="PNG")
+        encoded=base64.b64encode(stream.getvalue()).decode()
+        item={"due":"2027-01-08","subject":"Français","kind":"devoir","details":"","screenshots":[encoded,encoded]}
+        headers={**self.headers,"x-school-captures":"1"}
+        response=self.client.post("/api/agenda/a",headers=headers,json=item)
+        self.assertEqual(response.status_code,201,response.text)
+        ident=response.json()["id"]
+        row=self.client.get("/api/agenda/a").json()[0]
+        self.assertEqual(row["captures"],2)
+        self.assertNotIn("screenshots",row)
+        url=f"/api/agenda/a/{ident}/capture/1"
+        self.assertEqual(TestClient(self.client.app,base_url=ORIGIN).get(url).status_code,401)
+        self.assertEqual(self.second.get(url).headers["content-type"],"image/jpeg")
+        self.assertEqual(self.client.get(url.replace("/a/","/b/")).status_code,404)
+        self.assertEqual(self.client.post("/api/agenda/a",headers=headers,json={**item,"screenshots":["bad"]}).status_code,400)
+        self.assertEqual(self.client.delete(f"/api/agenda/a/{ident}",headers=self.headers).status_code,200)
+        self.assertEqual(self.client.get(url).status_code,404)
+        with sqlite3.connect(Path(self.temp.name)/"agenda.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM homework_images").fetchone()[0],0)
+
+    def test_source_and_revision(self):
+        import json,zipfile
+        from io import BytesIO
+        from reportlab.pdfgen.canvas import Canvas
+        source="/api/source/a?lang=eng"
+        anonymous=TestClient(self.client.app,base_url=ORIGIN)
+        self.assertEqual(anonymous.post(source,headers=self.headers,content=b"hello").status_code,401)
+        response=self.second.post(source,headers={**self.headers,"content-type":"text/plain"},content=b"Text for revision")
+        self.assertEqual(response.json()["text"],"Text for revision")
+        stream=BytesIO();pdf=Canvas(stream);pdf.drawString(55,700,"The verb to be");pdf.save()
+        response=self.client.post(source,headers=self.headers,content=stream.getvalue())
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertIn("The verb to be",response.json()["text"])
+        stream=BytesIO()
+        with zipfile.ZipFile(stream,"w") as archive:
+            archive.writestr("word/document.xml",'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Word lesson</w:t></w:r></w:p></w:body></w:document>')
+        self.assertEqual(self.client.post(source,headers=self.headers,content=stream.getvalue()).json()["text"],"Word lesson")
+        self.assertEqual(self.client.post(source,headers=self.headers,content=b"invalid").status_code,422)
+        from PIL import Image,ImageDraw,ImageFont
+        image=Image.new("RGB",(900,200),"white")
+        ImageDraw.Draw(image).text((40,60),"REVISION LESSON",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",48),fill="black")
+        stream=BytesIO();image.save(stream,format="PNG")
+        response=self.client.post(source,headers=self.headers,content=stream.getvalue())
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertIn("REVISION LESSON",response.json()["text"])
+        stream=BytesIO();image.save(stream,format="PDF")
+        response=self.client.post(source,headers=self.headers,content=stream.getvalue())
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertIn("REVISION LESSON",response.json()["text"])
+        data={"profile":"a","question":"PDF fiche de révision","source":"The verb to be","model":"test","consent":True}
+        revision={"title":"Fiche de français","sections":[{"heading":"Règle","text":"Être au présent."},{"heading":"Exemple","text":"Je suis. שלום"}]}
+        with patch("webapp.subprocess.run") as run:
+            run.return_value.stdout=json.dumps(revision)
+            self.assertEqual(self.second.post("/api/revision",headers=self.headers,json=data).status_code,403)
+            self.assertEqual(self.client.post("/api/revision",headers=self.headers,json={**data,"consent":False}).status_code,400)
+            run.assert_not_called()
+            result=self.client.post("/api/revision",headers=self.headers,json=data)
+            self.assertEqual(result.status_code,200,result.text)
+            self.assertIn("The verb to be",run.call_args.kwargs["input"])
+            folder=result.json()["folder"]
+            history=self.client.get("/api/library/a").json()
+            self.assertEqual(history[0]["kind"],"revision")
+            self.assertEqual(self.client.get(f"/api/pdf/a/{folder}/revision/view").status_code,200)
+            self.assertEqual(self.client.get(f"/api/pdf/a/{folder}/revision").status_code,200)
+            self.assertEqual(self.client.get(f"/api/pdf/a/{folder}/corrige").status_code,404)
+
     def test_https_origin(self):
         origin="https://school.example.ts.net"
         with patch.dict(os.environ,SCHOOL_HTTPS_ORIGIN=origin):

@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let selected, grades;
+let selected, grades, readingSource=false;
 async function api(path, options={}) {
   const response=await fetch(path,{...options,headers:{"X-School-Request":"1",...options.headers}});
   if(response.status===401){location.replace("/");throw Error("Session expirée");}
@@ -15,12 +15,12 @@ async function library() {
   const profile=selected, entries=await api("/api/library/"+encodeURIComponent(profile));
   if(profile!==selected)return;
   $("library").replaceChildren();
-  if(!entries.length){$("library").textContent="Aucune évaluation pour ce profil.";return;}
+  if(!entries.length){$("library").textContent="Aucun document pour ce profil.";return;}
   for(const entry of entries){
     const row=document.createElement("div");row.className="entry";
     const label=document.createElement("span");label.textContent=(entry.title||"Exercice rapide")+" · "+entry.created;
     const links=document.createElement("div");
-    for(const [kind,name] of [["evaluation","Sujet PDF"],["corrige","Corrigé PDF"]]){
+    for(const [kind,name] of (entry.kind==="revision"?[["revision","Fiche de révision PDF"]]:[["evaluation","Sujet PDF"],["corrige","Corrigé PDF"]])){
       const group=document.createElement("span");group.className="document-actions";
       const base="/api/pdf/"+[profile,entry.folder,kind].map(encodeURIComponent).join("/");
       const a=document.createElement("a");a.textContent=name+" · Voir / imprimer";a.href=base+"/view";
@@ -50,9 +50,22 @@ async function agenda(){
       await api(agendaPath(profile,item.id)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({done:!item.done})});
       if(selected===profile)await agenda();
     });
-    if(!$("ai").hidden)button("Préparer une révision",()=>{
+    if(!$("ai").hidden)button("Préparer une révision",async()=>{
       if(selected!==profile)return;
-      $("question").value=("Aide-moi à préparer une révision de "+item.subject+" à partir de cette consigne :\n"+item.details).slice(0,4000);
+      $("question").value=("PDF fiche de révision de "+item.subject+" à partir de cette consigne :\n"+item.details).slice(0,4000);
+      clearSource();
+      if(item.captures){
+        await withSourceRead(async()=>{
+          const texts=[];let truncated=false;
+          for(let i=1;i<=item.captures;i++){
+            const response=await fetch(agendaPath(profile,item.id)+"/capture/"+i);
+            if(!response.ok)throw Error("Capture indisponible.");
+            const result=await readDocument(profile,await response.blob(),$("sourcelang").value);
+            texts.push(result.text);truncated=truncated||result.truncated;
+          }
+          if(selected===profile)setSource(texts.join("\n\n"),"Captures du devoir",truncated);
+        });
+      }
       $("consent").checked=false;$("question").focus();
     });
     button("Supprimer",async()=>{
@@ -60,11 +73,16 @@ async function agenda(){
       await api(agendaPath(profile,item.id),{method:"DELETE"});
       if(selected===profile)await agenda();
     });
-    row.append(title,due,text,actions);container.append(row);
+    const captures=document.createElement("div");captures.className="capture-strip";
+    for(let i=1;i<=item.captures;i++){
+      const link=document.createElement("a");link.href=agendaPath(profile,item.id)+"/capture/"+i;link.target="_blank";link.rel="noopener noreferrer";
+      const img=document.createElement("img");img.src=link.href;img.alt="Capture "+i+" du devoir";img.loading="lazy";link.append(img);captures.append(link);
+    }
+    row.append(title,due,text,captures,actions);container.append(row);
   }
 }
 function select(name) {
-  selected=name;$("ocrtext").value="";$("answer").textContent="";$("question").value="";$("consent").checked=false;
+  selected=name;clearSource();$("ocrtext").value="";$("answer").textContent="";$("question").value="";$("consent").checked=false;
   for(const b of $("profiles").children)b.setAttribute("aria-pressed",String(b.dataset.profile===name));
   $("agendaform").reset();$("addhomework").open=false;$("agenda").replaceChildren();
   return Promise.all([library(),agenda()]);
@@ -93,11 +111,63 @@ async function init(){
 $("agendaform").onsubmit=e=>{
   e.preventDefault();const profile=selected;
   const data={due:$("agendadue").value,subject:$("agendasubject").value,kind:$("agendakind").value,details:$("agendadetails").value};
+  const files=Array.from($("agendacaptures").files);
   busy($("agendasave"),async()=>{
-    await api(agendaPath(profile),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    checkCaptures(files);
+    if(!data.details.trim()&&!files.length)throw Error("Ajoutez une consigne ou une capture.");
+    data.screenshots=await Promise.all(files.map(toBase64));
+    await api(agendaPath(profile),{method:"POST",headers:{"Content-Type":"application/json","X-School-Captures":"1"},body:JSON.stringify(data)});
     if(selected===profile){$("agendaform").reset();$("addhomework").open=false;await agenda();}
   });
 };
+function checkCaptures(files){
+  if(files.length>3||files.some(f=>f.size>5*1024*1024)||files.reduce((n,f)=>n+f.size,0)>8*1024*1024)throw Error("3 captures maximum, 5 Mo chacune et 8 Mo au total.");
+}
+function toBase64(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(Error("Lecture de la capture impossible."));reader.readAsDataURL(file);
+  });
+}
+async function readDocument(profile,file,lang){
+  if(file.size>8*1024*1024)throw Error("Fichier de 8 Mo maximum.");
+  const mime=file.type||(file.name&&/\.txt$/i.test(file.name)?"text/plain":"application/octet-stream");
+  return api("/api/source/"+encodeURIComponent(profile)+"?lang="+encodeURIComponent(lang),{method:"POST",headers:{"Content-Type":mime},body:file});
+}
+async function withSourceRead(fn){
+  if(readingSource)throw Error("Une lecture est déjà en cours.");
+  readingSource=true;$("sourcestatus").textContent="Lecture locale en cours…";$("consent").checked=false;
+  try{await fn();}catch(e){$("sourcestatus").textContent="Lecture interrompue.";throw e;}finally{readingSource=false;}
+}
+function clearSource(){
+  $("assistantfile").value="";$("sourcetext").value="";$("sourcestatus").textContent="";$("consent").checked=false;
+}
+function setSource(text,label,truncated=false){
+  $("sourcetext").value=text.slice(0,12000);
+  $("sourcestatus").textContent=label+(truncated||text.length>12000?" · Texte limité à 12 000 caractères : vérifiez et divisez si nécessaire.":" · Vérifiez le texte avant l’envoi.");
+  $("consent").checked=false;
+}
+$("readcaptures").onclick=()=>busy($("readcaptures"),async()=>{
+  const files=Array.from($("agendacaptures").files),profile=selected;
+  checkCaptures(files);if(!files.length)throw Error("Choisissez au moins une capture.");
+  const parts=[];
+  for(const file of files)parts.push((await readDocument(profile,file,$("sourcelang").value)).text);
+  if(selected!==profile)return;
+  const text=parts.join("\n\n");$("agendadetails").value=text.slice(0,3000);
+  if(text.length>3000)$("status").textContent="Consigne limitée à 3000 caractères. Les captures originales restent jointes.";
+});
+$("readfile").onclick=()=>busy($("readfile"),()=>withSourceRead(async()=>{
+  const files=Array.from($("assistantfile").files),profile=selected;
+  if(!files.length||files.length>3)throw Error("Choisissez de 1 à 3 fichiers.");
+  const parts=[];let truncated=false;
+  for(const file of files){
+    const result=await readDocument(profile,file,$("sourcelang").value);
+    parts.push(result.text);truncated=truncated||result.truncated;
+  }
+  if(selected===profile&&files.every((file,i)=>$("assistantfile").files[i]===file)&&$("assistantfile").files.length===files.length)setSource(parts.join("\n\n"),files.length+" fichier(s) lu(s)",truncated);
+}));
+$("clearsource").onclick=clearSource;
+$("assistantfile").onchange=()=>{$("sourcetext").value="";$("sourcestatus").textContent="Cliquez sur Lire les fichiers.";$("consent").checked=false;};
+$("sourcetext").oninput=$("question").oninput=()=>{$("consent").checked=false;};
 $("ocragenda").onclick=()=>{
   const text=$("ocrtext").value.trim();
   if(!text){$("status").textContent="Le texte reconnu est vide.";return;}
@@ -106,8 +176,32 @@ $("ocragenda").onclick=()=>{
 };
 $("generate").onclick=()=>busy($("generate"),async()=>{await api("/api/generate/"+encodeURIComponent(selected),{method:"POST"});await library();});
 $("ocr").onclick=()=>busy($("ocr"),async()=>{const file=$("photo").files[0],profile=selected;if(!file)throw Error("Choisissez une photo.");if(file.size>8*1024*1024)throw Error("Photo trop volumineuse.");const result=await api("/api/ocr/"+encodeURIComponent(profile)+"?lang="+encodeURIComponent($("lang").value),{method:"POST",body:file});if(selected===profile)$("ocrtext").value=result.text;});
-$("ask").onclick=()=>busy($("ask"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");const result=await api("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true})});if(selected===profile)$("answer").textContent=result.text;});
-$("useocr").onclick=()=>{if(!$("ocrtext").value.trim()){ $("status").textContent="Le texte reconnu est vide.";return;}if($("ai").hidden){$("status").textContent="Connexion ChatGPT personnelle requise.";return;}$("question").value=$("ocrtext").value.slice(0,4000);$("consent").checked=false;$("question").focus();};
-$("assessment").onclick=()=>busy($("assessment"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");await api("/api/assessment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true,count:Number($("count").value)})});if(selected===profile){await library();$("answer").textContent="Évaluation et corrigé disponibles dans la bibliothèque. Vérifiez le contenu avant impression.";}});
+async function sendAssistant(kind){
+  const profile=selected,question=$("question").value.trim();
+  if(readingSource)throw Error("Attendez la fin de la lecture du document.");
+  if(!question)throw Error("Décrivez votre demande.");
+  if($("assistantfile").files.length&&!$("sourcetext").value.trim())throw Error("Lisez les fichiers joints avant l’envoi.");
+  if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");
+  const body={profile,question,source:$("sourcetext").value,model:$("model").value,consent:true};
+  if(kind==="assessment")body.count=Number($("count").value);
+  const result=await api("/api/"+kind,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(selected!==profile)return;
+  if(kind==="ask"){$("answer").textContent=result.text;return;}
+  await library();
+  if(selected!==profile)return;
+  const name=kind==="revision"?"revision":"evaluation";
+  const link=document.createElement("a");link.href="/api/pdf/"+[profile,result.folder,name].map(encodeURIComponent).join("/")+"/view";
+  link.textContent=kind==="revision"?"Voir / imprimer la fiche de révision":"Voir / imprimer le sujet";
+  $("answer").replaceChildren(document.createTextNode("Document généré. Vérifiez le contenu avant impression.\n"),link);
+}
+$("ask").onclick=()=>busy($("ask"),async()=>{
+  const q=$("question").value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const pdf=/\bpdf\b/.test(q),revision=/\b(fiche|revision)\b/.test(q),assessment=/\b(evaluation|controle)\b/.test(q);
+  if(pdf&&revision&&assessment)throw Error("Choisissez le bouton Fiche de révision PDF ou Évaluation PDF.");
+  await sendAssistant(pdf&&revision?"revision":pdf&&assessment?"assessment":"ask");
+});
+$("revision").onclick=()=>busy($("revision"),()=>sendAssistant("revision"));
+$("useocr").onclick=()=>{if(!$("ocrtext").value.trim()){ $("status").textContent="Le texte reconnu est vide.";return;}if($("ai").hidden){$("status").textContent="Connexion ChatGPT personnelle requise.";return;}clearSource();setSource($("ocrtext").value,"Photo de cours");$("question").focus();};
+$("assessment").onclick=()=>busy($("assessment"),()=>sendAssistant("assessment"));
 $("logout").onclick=()=>busy($("logout"),async()=>{await api("/api/logout",{method:"POST"});location.replace("/");});
 init().catch(e=>$("status").textContent=e.message);

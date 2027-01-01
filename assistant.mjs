@@ -187,7 +187,7 @@ export async function main(dir,cmd) {
     }
     if(cmd==='models') return console.log(JSON.stringify(await models(s)));
     const question=cmd==='test'?'Conjugue le verbe finir à la première personne du pluriel à l’imparfait. Réponds uniquement par le pronom et le verbe.':fs.readFileSync(0,'utf8').trim();
-    check(question.length>0 && question.length<=8000,'Longueur');
+    check(question.length>0 && question.length<=35000,'Longueur');
     const result=await ask(s,question);
     console.log('[OK] Réponse terminée');
     console.log(result.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g,''));
