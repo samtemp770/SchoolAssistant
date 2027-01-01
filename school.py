@@ -65,7 +65,42 @@ def render(path, rows, key=False):
     pdf.save()
 
 
-def generate(root, profile, seed=None):
+def additions(seed=None):
+    pairs = [(a, b) for a in range(1, 10) for b in range(a, 11-a)]
+    return sorted(random.Random(seed).sample(pairs, 10), key=sum)
+
+
+def render_cp(path, rows, key=False):
+    pdf = Canvas(str(path), pagesize=A4)
+    title = "Corrigé" if key else "Évaluation"
+    pdf.setTitle(title + " | Additions CP")
+    pdf.setFillColorRGB(.08, .21, .35)
+    pdf.setFont("Helvetica-Bold", 13)
+    pdf.drawString(48, 786, "MATHÉMATIQUES   /   CP")
+    pdf.drawRightString(545, 786, "1 point par réponse   |   / 10")
+    pdf.setFont("Helvetica-Bold", 24)
+    pdf.drawString(48, 739, title + " - Additions jusqu’à 10")
+    pdf.setFont("Helvetica", 15)
+    pdf.drawString(48, 697, "Calcule. Écris le résultat sur le trait." if not key else "Résultats des dix additions.")
+    if not key:
+        pdf.drawString(48, 651, "Prénom : ________________       Date : ____________")
+    for n, (a, b) in enumerate(rows):
+        x, y = 48 + 260*(n % 2), 557 - 102*(n//2)
+        pdf.setFont("Helvetica", 13)
+        pdf.drawString(x, y+3, f"{n+1}.")
+        pdf.setFont("Helvetica-Bold", 23)
+        pdf.drawString(x+32, y, f"{a} + {b} =")
+        if key:
+            pdf.drawString(x+150, y, str(a+b))
+        else:
+            pdf.line(x+135, y-4, x+214, y-4)
+    pdf.save()
+
+
+def generate(root, profile, seed=None, *, level="CM1"):
+    if level not in ("CP", "CM1"):
+        raise ValueError("Niveau indisponible")
+    make, draw = (additions, render_cp) if level == "CP" else (exercises, render)
     root = Path(root).expanduser().resolve()
     if root.is_relative_to(Path(__file__).resolve().parent):
         raise ValueError("Choisir un dossier de données extérieur au dépôt.")
@@ -75,10 +110,10 @@ def generate(root, profile, seed=None):
     db = sqlite3.connect(root / "library.sqlite3")
     try:
         db.execute("CREATE TABLE IF NOT EXISTS sheets(profile TEXT, folder TEXT UNIQUE, created TEXT DEFAULT CURRENT_TIMESTAMP)")
-        folder = Path(tempfile.mkdtemp(prefix="cm1-", dir=root))
-        rows = exercises(seed)
-        render(folder/"evaluation.pdf", rows)
-        render(folder/"corrige.pdf", rows, True)
+        folder = Path(tempfile.mkdtemp(prefix=level.lower()+"-", dir=root))
+        rows = make(seed)
+        draw(folder/"evaluation.pdf", rows)
+        draw(folder/"corrige.pdf", rows, True)
         db.execute("INSERT INTO sheets(profile,folder) VALUES (?,?)", (profile,folder.name))
         db.commit()
         return folder

@@ -36,3 +36,37 @@ class SchoolTest(unittest.TestCase):
     def test_no_data_in_repo(self):
         with self.assertRaises(ValueError):
             generate(Path(__file__).parent, "A")
+
+    def test_cp(self):
+        from school import additions
+        for seed in range(100):
+            rows = additions(seed)
+            self.assertEqual(len(set(rows)), 10)
+            self.assertTrue(all(0 < a <= b and a+b <= 10 for a,b in rows))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = generate(tmp, "A", 4, level="CP")
+            for name in ("evaluation", "corrige"):
+                pages = PdfReader(folder/(name+".pdf")).pages
+                self.assertEqual(len(pages), 1)
+                text = "".join(pages[0].extract_text().split())
+                expected = "".join(f"{n}.{a}+{b}=" + (str(a+b) if name=="corrige" else "")
+                                   for n,(a,b) in enumerate(additions(4),1))
+                self.assertTrue(text.endswith(expected))
+
+    def test_profiles(self):
+        from profiles import profiles, worksheet
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp)/"example.json"
+            cfg.write_text('[{"name":"A","level":"CP"},{"name":"B","level":"CM1"}]')
+            cfg.chmod(0o600)
+            for name, prefix in [("a","cp-"),("B","cm1-")]:
+                self.assertTrue(worksheet(cfg,name,tmp).name.startswith(prefix))
+            with self.assertRaises(ValueError):
+                worksheet(cfg,"C",tmp)
+            cfg.chmod(0o644)
+            with self.assertRaises(PermissionError):
+                profiles(cfg)
+            cfg.chmod(0o600)
+            cfg.write_text('[{"name":"A","level":"CP"},{"name":"a","level":"CM1"}]')
+            with self.assertRaises(ValueError):
+                profiles(cfg)

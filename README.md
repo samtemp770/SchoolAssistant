@@ -1,5 +1,33 @@
 # SchoolAssistant
 
+## 0.3 — Profils locaux et additions CP
+
+Créer hors du dépôt un dossier privé (700) et un fichier profils.json (600)
+appartenant à l’utilisateur exécutant le programme. Exemple fictif :
+
+```json
+[{"name":"A","level":"CP"},{"name":"B","level":"CM1"}]
+```
+
+```sh
+umask 077
+python profiles.py --config "$HOME/.config/schoolassistant/profils.json" --profil A --data "$HOME/.local/share/schoolassistant"
+python school.py --profil a --historique
+```
+
+Le profil CP produit dix additions de somme inférieure ou égale à 10.
+Le profil CM1 produit dix conjugaisons. Chaque série comporte deux PDF séparés.
+Les clés de l’historique des profils sont en minuscules. Les documents ne portent
+pas le pseudonyme. Le fichier et la base contiennent des données privées.
+Les profils ne gèrent pas les droits des parents. Les tests utilisent des exemples fictifs.
+
+## Préparation de la diffusion
+
+Le code est en préparation. La licence proposée est MIT, à confirmer avant publication.
+Exporter uniquement les fichiers suivis de cette version, sans historique Git.
+Ne jamais inclure les données de travail, les identifiants ou les paramètres de déploiement.
+Ne pas transmettre d’informations personnelles dans les rapports de bugs.
+
 Module pédagogique pour parents, en ligne de commande. Fonctionne hors ligne une fois les dépendances installées. Génère dix questions de conjugaison CM1 (présent et imparfait), un corrigé séparé et un historique SQLite par pseudonyme. Le mode photo affiche le texte reconnu par Tesseract et ne génère pas encore de questions à partir de ce texte.
 
 ## Démarrage (Linux, Python 3.11+)
@@ -76,5 +104,4 @@ Documentation : https://developers.openai.com/siwc/token-sharing-open-source
 Pour envoyer ces fichiers par SSH depuis le Mac : `bash send.sh utilisateur@adresse`.
 La clé de l’hôte doit déjà être connue. Le script utilise le compte distant
 indiqué, un répertoire temporaire et un environnement Python existant
-(/opt/school-sam/.venv si disponible). Vérifier que le compte distant a
-accès à l’interpréteur. Le fichier de session local est exclu du transfert.
+accessible via python3. Ajouter le chemin absolu de l’interpréteur distant en deuxième argument pour utiliser un environnement virtuel. Le fichier de session local est exclu du transfert.
