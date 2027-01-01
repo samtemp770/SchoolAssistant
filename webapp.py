@@ -16,6 +16,7 @@ import time
 from urllib.parse import urlsplit
 from pathlib import Path
 from contextlib import closing
+from datetime import date
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -80,6 +81,17 @@ class PasskeyStart(BaseModel):
 class PasskeyFinish(BaseModel):
     flow: str = Field(pattern=r"^[a-zA-Z0-9_-]{43}$")
     credential: dict
+
+
+class AgendaItem(BaseModel):
+    due: date
+    subject: str = Field(min_length=1,max_length=80)
+    kind: Literal["devoir","evaluation"]
+    details: str = Field(min_length=1,max_length=3000)
+
+
+class AgendaStatus(BaseModel):
+    done: bool
 
 
 class AssessmentRequest(Question):
@@ -151,7 +163,7 @@ def create_app():
         if path.startswith("/api/") and path not in public_api and not session_user(request):
             return JSONResponse({"detail":"Connexion requise"},status_code=401,
                                 headers={"Cache-Control":"no-store"})
-        if request.method == "POST" and (path.startswith("/api/passkeys/") or path in ("/api/login", "/api/ask", "/api/assessment")):
+        if request.method == "POST" and (path.startswith(("/api/passkeys/", "/api/agenda/")) or path in ("/api/login", "/api/ask", "/api/assessment")):
             length = request.headers.get("content-length","")
             if not length.isascii() or not length.isdecimal() or len(length)>8 or int(length)>65536:
                 return JSONResponse({"detail":"Requête trop volumineuse ou taille inconnue"},status_code=413)
@@ -344,6 +356,63 @@ def create_app():
     @app.get("/api/profiles")
     def list_profiles(user=Depends(parent)):
         return {"profiles": profiles(root / "profils.json"), "parent": user}
+
+    def agenda_db():
+        db = sqlite3.connect(root / "agenda.sqlite3")
+        try:
+            db.row_factory = sqlite3.Row
+            with db:
+                db.execute("""CREATE TABLE IF NOT EXISTS homework (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT NOT NULL,
+                    due TEXT NOT NULL, subject TEXT NOT NULL, kind TEXT NOT NULL,
+                    details TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE(profile, due, subject, kind, details))""")
+            return db
+        except Exception:
+            db.close()
+            raise
+
+    @app.get("/api/agenda/{profile}")
+    def agenda(profile: str, user=Depends(parent)):
+        level(profile)
+        with closing(agenda_db()) as db:
+            rows = db.execute("""SELECT id,due,subject,kind,details,done FROM homework
+                   WHERE profile=? ORDER BY done,due,id""",(profile,)).fetchall()
+        return [dict(row) for row in rows]
+
+    @app.post("/api/agenda/{profile}", status_code=201)
+    def add_agenda(profile: str, body: AgendaItem, user=Depends(parent)):
+        level(profile)
+        subject, details = body.subject.strip(), body.details.strip()
+        if not subject or not details or not 2000 <= body.due.year <= 2100:
+            raise HTTPException(400,"Devoir ou date invalide")
+        with closing(agenda_db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT COUNT(*) FROM homework WHERE profile=?",(profile,)).fetchone()[0] >= 500:
+                raise HTTPException(409,"Agenda plein. Supprimez les anciens devoirs.")
+            try:
+                cur = db.execute("INSERT INTO homework (profile,due,subject,kind,details) VALUES (?,?,?,?,?)",
+                                  (profile,body.due.isoformat(),subject,body.kind,details))
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Ce devoir est déjà enregistré.")
+            return {"id":cur.lastrowid}
+
+    @app.post("/api/agenda/{profile}/{item}/status")
+    def agenda_status(profile: str, item: int, body: AgendaStatus, user=Depends(parent)):
+        level(profile)
+        with closing(agenda_db()) as db, db:
+            if db.execute("UPDATE homework SET done=? WHERE profile=? AND id=?",
+                          (int(body.done),profile,item)).rowcount != 1:
+                raise HTTPException(404,"Devoir introuvable")
+        return {"ok":True}
+
+    @app.delete("/api/agenda/{profile}/{item}")
+    def delete_agenda(profile: str, item: int, user=Depends(parent)):
+        level(profile)
+        with closing(agenda_db()) as db, db:
+            if db.execute("DELETE FROM homework WHERE profile=? AND id=?",(profile,item)).rowcount != 1:
+                raise HTTPException(404,"Devoir introuvable")
+        return {"ok":True}
 
     @app.get("/api/library/{profile}")
     def library(profile: str, user=Depends(parent)):

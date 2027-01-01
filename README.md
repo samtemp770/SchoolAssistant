@@ -177,3 +177,15 @@ through the local administrator. Never publish setup mode. Do not copy
 credentials across unrelated hostnames. A domain change requires enrolling
 new passkeys. Backup of the private database and other family files remains
 the administrator's responsibility.
+
+
+## Cahier de devoirs local
+
+Les parents peuvent ajouter manuellement un devoir ou un contrôle par profil,
+avec sa date, sa matière et sa consigne, y compris depuis un texte OCR relu.
+Le cahier est conservé dans `agenda.sqlite3` dans le répertoire familial déjà
+protégé. Les parents peuvent le consulter, marquer une tâche terminée ou la
+supprimer. La préparation d'une révision préremplit seulement l'assistant ;
+aucun texte n'est envoyé automatiquement à ChatGPT. Aucun identifiant
+ÉcoleDirecte, jeton, connexion automatisée ou écriture distante n'est utilisé.
+Un éventuel connecteur officiel est une évolution séparée.

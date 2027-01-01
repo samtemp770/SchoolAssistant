@@ -25,10 +25,45 @@ async function library() {
     }row.append(label,links);$("library").append(row);
   }
 }
+function agendaPath(profile,id){
+  return "/api/agenda/"+encodeURIComponent(profile)+(id===undefined?"":"/"+encodeURIComponent(id));
+}
+async function agenda(){
+  const profile=selected,entries=await api(agendaPath(profile));
+  if(profile!==selected)return;
+  const container=$("agenda");container.replaceChildren();
+  if(!entries.length){container.textContent="Aucun devoir enregistré pour ce profil.";return;}
+  for(const item of entries){
+    const row=document.createElement("article");row.className="homework"+(item.done?" done":"");
+    const title=document.createElement("strong");
+    title.textContent=item.subject+" · "+(item.kind==="evaluation"?"Contrôle":"Devoir");
+    const due=document.createElement("span");due.className="muted";
+    due.textContent="Pour le "+new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeZone:"UTC"}).format(new Date(item.due+"T00:00:00Z"))+(item.done?" · Terminé":"");
+    const text=document.createElement("p");text.textContent=item.details;
+    const actions=document.createElement("div");actions.className="homework-actions";
+    const button=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=label;b.onclick=()=>busy(b,fn);actions.append(b);};
+    button(item.done?"À refaire":"Terminé",async()=>{
+      await api(agendaPath(profile,item.id)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({done:!item.done})});
+      if(selected===profile)await agenda();
+    });
+    if(!$("ai").hidden)button("Préparer une révision",()=>{
+      if(selected!==profile)return;
+      $("question").value=("Aide-moi à préparer une révision de "+item.subject+" à partir de cette consigne :\n"+item.details).slice(0,4000);
+      $("consent").checked=false;$("question").focus();
+    });
+    button("Supprimer",async()=>{
+      if(!confirm("Supprimer ce devoir de SchoolAssistant ?"))return;
+      await api(agendaPath(profile,item.id),{method:"DELETE"});
+      if(selected===profile)await agenda();
+    });
+    row.append(title,due,text,actions);container.append(row);
+  }
+}
 function select(name) {
   selected=name;$("ocrtext").value="";$("answer").textContent="";$("question").value="";$("consent").checked=false;
   for(const b of $("profiles").children)b.setAttribute("aria-pressed",String(b.dataset.profile===name));
-  return library();
+  $("agendaform").reset();$("addhomework").open=false;$("agenda").replaceChildren();
+  return Promise.all([library(),agenda()]);
 }
 async function passkeyPanel(){
   const cfg=await api("/api/auth-mode");
@@ -43,14 +78,28 @@ async function init(){
   for(const [name,grade] of Object.entries(grades)){
     const b=document.createElement("button");b.dataset.profile=name;b.textContent=name.charAt(0).toUpperCase()+name.slice(1)+" · "+grade;
     b.addEventListener("click",()=>select(name).catch(e=>$("status").textContent=e.message));$("profiles").append(b);
-  }await select(Object.keys(grades)[0]);
-  $("ai").hidden=!data.parent.ai;$("aidenied").hidden=data.parent.ai;
+  }$("ai").hidden=!data.parent.ai;$("aidenied").hidden=data.parent.ai;
+  await select(Object.keys(grades)[0]);
   if(data.parent.ai){
     const models=await api("/api/models");
     for(const m of models){const o=document.createElement("option");o.value=m.slug;o.textContent=m.display_name;$("model").append(o);}
     if(models.some(m=>m.slug==="gpt-6-luna"))$("model").value="gpt-6-luna";
   }
 }
+$("agendaform").onsubmit=e=>{
+  e.preventDefault();const profile=selected;
+  const data={due:$("agendadue").value,subject:$("agendasubject").value,kind:$("agendakind").value,details:$("agendadetails").value};
+  busy($("agendasave"),async()=>{
+    await api(agendaPath(profile),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    if(selected===profile){$("agendaform").reset();$("addhomework").open=false;await agenda();}
+  });
+};
+$("ocragenda").onclick=()=>{
+  const text=$("ocrtext").value.trim();
+  if(!text){$("status").textContent="Le texte reconnu est vide.";return;}
+  if(text.length>3000){$("status").textContent="Réduisez le texte reconnu à 3000 caractères.";return;}
+  $("agendadetails").value=text;$("addhomework").open=true;$("agendadue").focus();
+};
 $("generate").onclick=()=>busy($("generate"),async()=>{await api("/api/generate/"+encodeURIComponent(selected),{method:"POST"});await library();});
 $("ocr").onclick=()=>busy($("ocr"),async()=>{const file=$("photo").files[0],profile=selected;if(!file)throw Error("Choisissez une photo.");if(file.size>8*1024*1024)throw Error("Photo trop volumineuse.");const result=await api("/api/ocr/"+encodeURIComponent(profile)+"?lang="+encodeURIComponent($("lang").value),{method:"POST",body:file});if(selected===profile)$("ocrtext").value=result.text;});
 $("ask").onclick=()=>busy($("ask"),async()=>{const profile=selected;if(!$("consent").checked)throw Error("Confirmez l’envoi à ChatGPT.");const result=await api("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile,question:$("question").value,model:$("model").value,consent:true})});if(selected===profile)$("answer").textContent=result.text;});

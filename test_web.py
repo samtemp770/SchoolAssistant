@@ -87,6 +87,35 @@ class WebTest(unittest.TestCase):
             self.assertEqual(anonymous.post(path,headers=self.headers,content=b"{"*70000).status_code,401)
             self.assertEqual(self.client.post(path,headers=self.headers,content=b"{"*70000).status_code,413)
 
+    def test_manual_homework_agenda(self):
+        item={"due":"2027-01-08","subject":"Français","kind":"evaluation","details":"Relire la leçon. שלום"}
+        anonymous=TestClient(self.client.app,base_url=ORIGIN)
+        self.assertEqual(anonymous.get("/api/agenda/a").status_code,401)
+        self.assertEqual(anonymous.post("/api/agenda/a",headers=self.headers,json=item).status_code,401)
+        self.assertEqual(self.client.post("/api/agenda/a",json=item).status_code,403)
+        self.assertEqual(self.client.post("/api/agenda/unknown",headers=self.headers,json=item).status_code,404)
+        self.assertEqual(self.client.post("/api/agenda/a",headers=self.headers,json={**item,"details":" "}).status_code,400)
+        self.assertEqual(self.client.post("/api/agenda/a",headers=self.headers,json={**item,"due":"2027-02-31"}).status_code,422)
+        self.assertEqual(self.client.post("/api/agenda/a",headers=self.headers,content=b"{"*70000).status_code,413)
+        response=self.client.post("/api/agenda/a",headers=self.headers,json=item)
+        self.assertEqual(response.status_code,201,response.text)
+        ident=response.json()["id"]
+        self.assertEqual(self.client.post("/api/agenda/a",headers=self.headers,json=item).status_code,409)
+        self.assertEqual(self.second.get("/api/agenda/a").json()[0]["details"],item["details"])
+        self.assertEqual(self.client.get("/api/agenda/b").json(),[])
+        path=f"/api/agenda/a/{ident}"
+        self.assertEqual(self.client.post(f"/api/agenda/b/{ident}/status",headers=self.headers,json={"done":True}).status_code,404)
+        self.assertEqual(self.second.post(path+"/status",headers=self.headers,json={"done":True}).status_code,200)
+        # Re-open the app to verify that homework persists independently of sessions.
+        other=TestClient(create_app(),base_url=ORIGIN)
+        other.post("/api/login",headers=self.headers,json={"username":"parent1","password":"a"*20})
+        self.assertEqual(other.get("/api/agenda/a").json()[0]["done"],1)
+        self.assertEqual((Path(self.temp.name)/"agenda.sqlite3").stat().st_mode & 0o777,0o600)
+        self.assertEqual(self.client.delete(f"/api/agenda/b/{ident}",headers=self.headers).status_code,404)
+        self.assertEqual(self.client.delete(path).status_code,403)
+        self.assertEqual(self.client.delete(path,headers=self.headers).status_code,200)
+        self.assertEqual(self.second.get("/api/agenda/a").json(),[])
+
     def test_https_origin(self):
         origin="https://school.example.ts.net"
         with patch.dict(os.environ,SCHOOL_HTTPS_ORIGIN=origin):

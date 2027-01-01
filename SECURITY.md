@@ -55,3 +55,14 @@ retained. When passkey-only mode is enabled, password login and enrollment
 are disabled at the server. Keep setup mode inaccessible from the public
 internet. Public exposure increases the denial-of-service and application
 attack surface even with passkeys.
+
+
+## Cahier de devoirs local
+
+L'agenda est accessible uniquement aux parents autorisés et utilise le
+répertoire familial privé. Les profils séparent les entrées, sans limiter les
+droits de lecture entre parents. La suppression de l'agenda est locale et
+n'affecte aucun service scolaire. Aucun identifiant scolaire n'est demandé.
+Inclure agenda.sqlite3 dans les sauvegardes chiffrées ; les suppressions locales
+ne suppriment pas les sauvegardes existantes. Ne pas transmettre de données
+personnelles à l'assistant.
